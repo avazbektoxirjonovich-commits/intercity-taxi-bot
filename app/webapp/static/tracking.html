@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jonli kuzatish</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h2>📍 Jonli kuzatish</h2>
+  <div class="map" id="map" style="height: 400px"></div>
+  <div class="card">
+    <div id="status">Ulanmoqda...</div>
+    <div id="eta" class="hint"></div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const tripId = qs("trip");
+    const token = qs("token");
+    let map, driverPlacemark, cfg;
+
+    async function init() {
+      cfg = await fetchConfig();
+      await loadYandexMaps(cfg.yandex_maps_api_key);
+      const defaultCenter = cfg.cities[0] || { lat: 41.3, lng: 69.2 };
+      map = new ymaps.Map("map", { center: [defaultCenter.lat, defaultCenter.lng], zoom: 8, controls: ["zoomControl"] });
+
+      const snapRes = await fetch(`/api/tracking/${tripId}?token=${encodeURIComponent(token)}`);
+      if (!snapRes.ok) {
+        document.getElementById("status").textContent = "Havola yaroqsiz yoki muddati tugagan.";
+        return;
+      }
+      const snap = await snapRes.json();
+      applySnapshot(snap);
+      connectWs();
+    }
+
+    function applySnapshot(data) {
+      if (data.lat && data.lng) {
+        if (!driverPlacemark) {
+          driverPlacemark = new ymaps.Placemark([data.lat, data.lng], {}, { preset: "islands#redAutoIcon" });
+          map.geoObjects.add(driverPlacemark);
+        }
+        driverPlacemark.geometry.setCoordinates([data.lat, data.lng]);
+        map.setCenter([data.lat, data.lng]);
+        document.getElementById("status").textContent = "🚗 Haydovchi yo'lda";
+      } else {
+        document.getElementById("status").textContent = "Haydovchi joylashuvi hali mavjud emas.";
+      }
+      if (data.eta_minutes != null) {
+        document.getElementById("eta").textContent = `Taxminiy yetib kelish: ~${data.eta_minutes} daqiqa`;
+      }
+      if (data.trip_status === "completed") {
+        document.getElementById("status").textContent = "✅ Safar yakunlandi.";
+      } else if (data.trip_status === "cancelled") {
+        document.getElementById("status").textContent = "❌ Safar bekor qilindi.";
+      }
+    }
+
+    function connectWs() {
+      const proto = window.location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${window.location.host}/ws/tracking/${tripId}?token=${encodeURIComponent(token)}`);
+      ws.onmessage = (event) => applySnapshot(JSON.parse(event.data));
+      ws.onclose = () => {
+        document.getElementById("status").textContent += " (ulanish yopildi)";
+      };
+    }
+
+    init();
+  </script>
+</body>
+</html>

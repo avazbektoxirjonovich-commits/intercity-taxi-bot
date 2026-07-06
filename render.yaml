@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: viloyat-taxi-bot
+    env: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/config
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_BOT_TOKEN
+        sync: false
+      - key: ADMIN_IDS
+        sync: false
+      - key: YANDEX_MAPS_API_KEY
+        sync: false
+      - key: GEO_HMAC_SECRET
+        generateValue: true

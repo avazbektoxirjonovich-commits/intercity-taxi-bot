@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vaqt tanlash</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="step-from-city">
+    <h2>Qayerdan?</h2>
+    <div class="row" id="from-city-row"></div>
+  </div>
+
+  <div id="step-to-city" style="display:none">
+    <h2>Qayerga?</h2>
+    <div class="row" id="to-city-row"></div>
+  </div>
+
+  <div id="step-date" style="display:none">
+    <h2>Sanani tanlang</h2>
+    <div class="row">
+      <div class="btn" data-date="today">📅 Bugun</div>
+      <div class="btn" data-date="tomorrow">⏩ Ertaga</div>
+    </div>
+  </div>
+
+  <div id="step-slots" style="display:none">
+    <h2>Vaqtni tanlang</h2>
+    <p class="hint">🚗 taklif (mavjud mashinalar) • 🧍 talab (band qilingan joylar)</p>
+    <div id="slots-list"></div>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const state = { from_city_id: null, to_city_id: null, date: null };
+    let cfg = null;
+
+    function show(name) {
+      ["from-city", "to-city", "date", "slots"].forEach((s) => (document.getElementById("step-" + s).style.display = s === name ? "block" : "none"));
+    }
+
+    function renderCityRow(rowId, cities, onPick) {
+      const row = document.getElementById(rowId);
+      row.innerHTML = "";
+      cities.forEach((city) => {
+        const div = document.createElement("div");
+        div.className = "btn";
+        div.textContent = city.name_uz;
+        div.addEventListener("click", () => onPick(city.id));
+        row.appendChild(div);
+      });
+    }
+
+    async function initCities() {
+      cfg = await fetchConfig();
+      renderCityRow("from-city-row", cfg.cities, (cityId) => {
+        state.from_city_id = cityId;
+        renderCityRow(
+          "to-city-row",
+          cfg.cities.filter((c) => c.id !== cityId),
+          (toId) => {
+            state.to_city_id = toId;
+            show("date");
+          }
+        );
+        show("to-city");
+      });
+    }
+    initCities();
+
+    document.querySelectorAll("[data-date]").forEach((el) =>
+      el.addEventListener("click", async () => {
+        state.date = el.dataset.date;
+        await loadSlots();
+        show("slots");
+      })
+    );
+
+    function targetDay() {
+      const day = new Date();
+      if (state.date === "tomorrow") day.setDate(day.getDate() + 1);
+      return day.toISOString().slice(0, 10);
+    }
+
+    async function loadSlots() {
+      const day = targetDay();
+      const res = await fetch(`/api/demand?from_city_id=${state.from_city_id}&to_city_id=${state.to_city_id}&day=${day}`);
+      const rows = await res.json();
+      const list = document.getElementById("slots-list");
+      list.innerHTML = "";
+      rows.forEach((row) => {
+        const div = document.createElement("div");
+        div.className = "btn";
+        div.style.marginBottom = "8px";
+        div.innerHTML = `<b>${row.label}</b> &nbsp; 🚗 ${row.supply} &nbsp; 🧍 ${row.demand}`;
+        div.addEventListener("click", () => {
+          sendToBot({ type: "driver_slot_pick", from_city_id: state.from_city_id, to_city_id: state.to_city_id, day, hour: row.hour });
+        });
+        list.appendChild(div);
+      });
+    }
+
+    show("from-city");
+  </script>
+</body>
+</html>

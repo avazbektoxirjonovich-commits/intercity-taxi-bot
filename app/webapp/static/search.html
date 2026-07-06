@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Safar qidirish</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="step-from-city">
+    <h2>Qayerdan?</h2>
+    <div class="row" id="from-city-row"></div>
+  </div>
+
+  <div id="step-to-city" style="display:none">
+    <h2>Qayerga?</h2>
+    <div class="row" id="to-city-row"></div>
+  </div>
+
+  <div id="step-date" style="display:none">
+    <h2>Sanani tanlang</h2>
+    <div class="row">
+      <div class="btn" data-date="now">⚡ Hozir</div>
+      <div class="btn" data-date="today">📅 Bugun</div>
+      <div class="btn" data-date="tomorrow">⏩ Ertaga</div>
+    </div>
+  </div>
+
+  <div id="step-trips" style="display:none">
+    <h2>Safarlar</h2>
+    <div id="trips-list"></div>
+    <p class="hint" id="trips-empty" style="display:none">Safar topilmadi.</p>
+  </div>
+
+  <div id="step-settings" style="display:none">
+    <h2>Sozlamalar</h2>
+    <p>Nechta joy kerak?</p>
+    <div class="row" id="seats-row">
+      <div class="btn" data-seats="1">1</div>
+      <div class="btn" data-seats="2">2</div>
+      <div class="btn" data-seats="3">3</div>
+      <div class="btn" data-seats="4">4</div>
+    </div>
+    <p>Qayerda o'tirmoqchisiz?</p>
+    <div class="row" id="seatloc-row">
+      <div class="btn" data-seatloc="front">Old</div>
+      <div class="btn" data-seatloc="back">Orqa</div>
+      <div class="btn" data-seatloc="any">Farqi yo'q</div>
+    </div>
+    <p>Yuk turi</p>
+    <div class="row" id="luggage-row">
+      <div class="btn" data-luggage="normal">Oddiy</div>
+      <div class="btn" data-luggage="large">Katta yuk</div>
+      <div class="btn" data-luggage="needs_trunk">Ust bagajlik</div>
+    </div>
+    <p>Jins talabi</p>
+    <div class="row" id="gender-row">
+      <div class="btn" data-gender="female_driver">Ayol haydovchi</div>
+      <div class="btn" data-gender="not_opposite">Qarama-qarshi bo'lmasin</div>
+      <div class="btn" data-gender="any">Farqi yo'q</div>
+    </div>
+    <button class="btn-primary" id="to-map">Davom etish →</button>
+  </div>
+
+  <div id="step-map" style="display:none">
+    <h3>Chiqish manzili</h3>
+    <input type="text" id="pickup-search" placeholder="Manzilni qidirish..." />
+    <div class="row"><div class="btn" id="pickup-gps">📍 Joriy joylashuvim</div></div>
+    <div class="map" id="map-pickup"></div>
+    <h3>Tushish manzili</h3>
+    <input type="text" id="dropoff-search" placeholder="Manzilni qidirish..." />
+    <div class="row"><div class="btn" id="dropoff-gps">📍 Joriy joylashuvim</div></div>
+    <div class="map" id="map-dropoff"></div>
+    <button class="btn-primary" id="confirm-booking">✅ Band qilish</button>
+  </div>
+
+  <script src="common.js"></script>
+  <script>
+    const state = { from_city_id: null, to_city_id: null, date: null, trip: null, seats_count: 1, seat_location: "any", luggage_type: "normal", gender_preference: "any" };
+    const sections = ["from-city", "to-city", "date", "trips", "settings", "map"];
+    let cfg = null;
+
+    function show(name) {
+      sections.forEach((s) => (document.getElementById("step-" + s).style.display = s === name ? "block" : "none"));
+    }
+
+    function renderCityRow(rowId, cities, onPick) {
+      const row = document.getElementById(rowId);
+      row.innerHTML = "";
+      cities.forEach((city) => {
+        const div = document.createElement("div");
+        div.className = "btn";
+        div.textContent = city.name_uz;
+        div.addEventListener("click", () => onPick(city.id));
+        row.appendChild(div);
+      });
+    }
+
+    async function initCities() {
+      cfg = await fetchConfig();
+      renderCityRow("from-city-row", cfg.cities, (cityId) => {
+        state.from_city_id = cityId;
+        renderCityRow(
+          "to-city-row",
+          cfg.cities.filter((c) => c.id !== cityId),
+          (toId) => {
+            state.to_city_id = toId;
+            show("date");
+          }
+        );
+        show("to-city");
+      });
+    }
+    initCities();
+
+    document.querySelectorAll("[data-date]").forEach((el) =>
+      el.addEventListener("click", async () => {
+        state.date = el.dataset.date;
+        await loadTrips();
+        show("trips");
+      })
+    );
+
+    function dateWindow(choice) {
+      const now = new Date();
+      if (choice === "now") {
+        const start = new Date(now.getTime() - 30 * 60000);
+        return [start, now];
+      }
+      const day = new Date(now);
+      if (choice === "tomorrow") day.setDate(day.getDate() + 1);
+      const start = new Date(day);
+      start.setHours(0, 0, 0, 0);
+      const end = new Date(day);
+      end.setHours(23, 59, 59, 0);
+      return [start, end];
+    }
+
+    async function loadTrips() {
+      const [start, end] = dateWindow(state.date);
+      const url = `/api/trips?from_city_id=${state.from_city_id}&to_city_id=${state.to_city_id}&start=${start.toISOString()}&end=${end.toISOString()}`;
+      const res = await fetch(url);
+      const trips = await res.json();
+      const list = document.getElementById("trips-list");
+      const empty = document.getElementById("trips-empty");
+      list.innerHTML = "";
+      empty.style.display = trips.length ? "none" : "block";
+      trips.forEach((trip) => {
+        const div = document.createElement("div");
+        div.className = "card";
+        const features = [trip.has_ac ? "❄️" : "", trip.has_trunk ? "📦" : "", trip.has_child_seat ? "🧒" : ""].join(" ");
+        const time = new Date(trip.departure_time);
+        div.innerHTML = `
+          <div>👤 ${trip.driver_name} ⭐ ${trip.rating || "—"}</div>
+          <div>🚗 ${trip.car_brand} ${trip.car_model}, ${trip.car_color} • ${trip.plate_number}</div>
+          <div>💰 ${fmtPrice(trip.price_per_seat)} so'm • 🧭 ${trip.seats_available} joy ${features}</div>
+          <div>🕒 ${time.toLocaleString("uz-UZ", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</div>
+        `;
+        div.addEventListener("click", () => {
+          state.trip = trip;
+          show("settings");
+        });
+        list.appendChild(div);
+      });
+    }
+
+    function wireChoiceRow(rowId, key) {
+      const row = document.getElementById(rowId);
+      row.querySelectorAll(".btn").forEach((el) => {
+        el.addEventListener("click", () => {
+          row.querySelectorAll(".btn").forEach((b) => b.classList.remove("active"));
+          el.classList.add("active");
+          state[key] = el.dataset[Object.keys(el.dataset)[0]];
+        });
+      });
+    }
+    wireChoiceRow("seats-row", "seats_count");
+    wireChoiceRow("seatloc-row", "seat_location");
+    wireChoiceRow("luggage-row", "luggage_type");
+    wireChoiceRow("gender-row", "gender_preference");
+
+    let pickupPlacemark, dropoffPlacemark, mapPickup, mapDropoff;
+
+    document.getElementById("to-map").addEventListener("click", async () => {
+      show("map");
+      await loadYandexMaps(cfg.yandex_maps_api_key);
+      const fromCity = cfg.cities.find((c) => c.id === state.from_city_id);
+      const center = fromCity || cfg.cities[0];
+      if (!mapPickup) {
+        mapPickup = new ymaps.Map("map-pickup", { center: [center.lat, center.lng], zoom: 12, controls: ["zoomControl"] });
+        pickupPlacemark = new ymaps.Placemark([center.lat, center.lng], {}, { draggable: true, preset: "islands#greenDotIcon" });
+        mapPickup.geoObjects.add(pickupPlacemark);
+        mapPickup.events.add("click", (e) => pickupPlacemark.geometry.setCoordinates(e.get("coords")));
+      }
+      if (!mapDropoff) {
+        mapDropoff = new ymaps.Map("map-dropoff", { center: [center.lat, center.lng], zoom: 12, controls: ["zoomControl"] });
+        dropoffPlacemark = new ymaps.Placemark([center.lat, center.lng], {}, { draggable: true, preset: "islands#redDotIcon" });
+        mapDropoff.geoObjects.add(dropoffPlacemark);
+        mapDropoff.events.add("click", (e) => dropoffPlacemark.geometry.setCoordinates(e.get("coords")));
+      }
+    });
+
+    async function geocodeSearch(query, placemark, map) {
+      const res = await ymaps.geocode(query);
+      const first = res.geoObjects.get(0);
+      if (first) {
+        const coords = first.geometry.getCoordinates();
+        placemark.geometry.setCoordinates(coords);
+        map.setCenter(coords, 15);
+      }
+    }
+    document.getElementById("pickup-search").addEventListener("change", (e) => geocodeSearch(e.target.value, pickupPlacemark, mapPickup));
+    document.getElementById("dropoff-search").addEventListener("change", (e) => geocodeSearch(e.target.value, dropoffPlacemark, mapDropoff));
+
+    function useGps(placemark, map) {
+      if (!navigator.geolocation) {
+        alert("Bu qurilmada GPS mavjud emas.");
+        return;
+      }
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = [pos.coords.latitude, pos.coords.longitude];
+          placemark.geometry.setCoordinates(coords);
+          map.setCenter(coords, 16);
+        },
+        () => alert("Joylashuvni aniqlab bo'lmadi. Ruxsat berilganini tekshiring.")
+      );
+    }
+    document.getElementById("pickup-gps").addEventListener("click", () => useGps(pickupPlacemark, mapPickup));
+    document.getElementById("dropoff-gps").addEventListener("click", () => useGps(dropoffPlacemark, mapDropoff));
+
+    document.getElementById("confirm-booking").addEventListener("click", () => {
+      sendToBot({
+        type: "passenger_booking",
+        trip_id: state.trip.trip_id,
+        seats_count: Number(state.seats_count),
+        seat_location: state.seat_location,
+        luggage_type: state.luggage_type,
+        gender_preference: state.gender_preference,
+        pickup_address: document.getElementById("pickup-search").value || "Xaritadan tanlangan",
+        pickup_lat: pickupPlacemark.geometry.getCoordinates()[0],
+        pickup_lng: pickupPlacemark.geometry.getCoordinates()[1],
+        dropoff_address: document.getElementById("dropoff-search").value || "Xaritadan tanlangan",
+        dropoff_lat: dropoffPlacemark.geometry.getCoordinates()[0],
+        dropoff_lng: dropoffPlacemark.geometry.getCoordinates()[1],
+      });
+    });
+
+    show("from-city");
+  </script>
+</body>
+</html>

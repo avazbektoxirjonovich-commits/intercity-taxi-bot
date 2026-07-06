@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Talab ko'rsatkichlari</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <h2>📈 Talab ko'rsatkichlari</h2>
+  <div class="row">
+    <div class="btn active" data-date="today">📅 Bugun</div>
+    <div class="btn" data-date="tomorrow">⏩ Ertaga</div>
+  </div>
+
+  <div id="tables"></div>
+
+  <script src="common.js"></script>
+  <script>
+    let dateChoice = "today";
+    let cfg = null;
+
+    function targetDay() {
+      const day = new Date();
+      if (dateChoice === "tomorrow") day.setDate(day.getDate() + 1);
+      return day.toISOString().slice(0, 10);
+    }
+
+    function routePairs(cities) {
+      const pairs = [];
+      for (const from of cities) {
+        for (const to of cities) {
+          if (from.id !== to.id) pairs.push([from, to]);
+        }
+      }
+      return pairs;
+    }
+
+    async function loadTable(fromCity, toCity, tbody) {
+      const day = targetDay();
+      const res = await fetch(`/api/demand?from_city_id=${fromCity.id}&to_city_id=${toCity.id}&day=${day}`);
+      const rows = await res.json();
+      tbody.innerHTML = "";
+      rows.forEach((row) => {
+        const tr = document.createElement("tr");
+        const highlight = row.demand > row.supply * 2 ? ' style="color:#ff6b6b;font-weight:600"' : "";
+        tr.innerHTML = `<td>${row.label}</td><td>${row.supply}</td><td${highlight}>${row.demand}</td>`;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function loadAll() {
+      if (!cfg) cfg = await fetchConfig();
+      const container = document.getElementById("tables");
+      container.innerHTML = "";
+      const tasks = [];
+      for (const [from, to] of routePairs(cfg.cities)) {
+        const section = document.createElement("div");
+        section.innerHTML = `
+          <h3>🚙 ${from.name_uz} → ${to.name_uz}</h3>
+          <table>
+            <thead><tr><th>Vaqt</th><th>🚗 Taklif</th><th>🧍 Talab</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        `;
+        container.appendChild(section);
+        tasks.push(loadTable(from, to, section.querySelector("tbody")));
+      }
+      await Promise.all(tasks);
+    }
+
+    document.querySelectorAll("[data-date]").forEach((el) =>
+      el.addEventListener("click", () => {
+        document.querySelectorAll("[data-date]").forEach((b) => b.classList.remove("active"));
+        el.classList.add("active");
+        dateChoice = el.dataset.date;
+        loadAll();
+      })
+    );
+
+    loadAll();
+    setInterval(loadAll, 30000);
+  </script>
+</body>
+</html>

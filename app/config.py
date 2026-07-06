@@ -1,0 +1,41 @@
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    BOT_TOKEN: str = "123456:PLACEHOLDER_TOKEN"
+    ADMIN_BOT_TOKEN: str = "123456:PLACEHOLDER_ADMIN_TOKEN"
+    YANDEX_MAPS_API_KEY: str = "PLACEHOLDER_YANDEX_KEY"
+    ADMIN_IDS: str = ""
+    WEBAPP_BASE_URL: str = "http://localhost:8080"
+    # Render injects this automatically for every web service; when present it takes
+    # priority over WEBAPP_BASE_URL so the Mini App always points at the live deploy
+    # without a manual env var update after each new Render domain assignment.
+    RENDER_EXTERNAL_URL: str = ""
+    GEO_HMAC_SECRET: str = "change-me-to-a-random-secret"
+    DATABASE_PATH: str = "./taxi_bot.db"
+    PORT: int = 8080
+
+    KOQON_LAT: float = 40.5283
+    KOQON_LNG: float = 70.9425
+    TOSHKENT_LAT: float = 41.2995
+    TOSHKENT_LNG: float = 69.2401
+
+    @property
+    def admin_ids(self) -> set[int]:
+        return {int(x) for x in self.ADMIN_IDS.split(",") if x.strip()}
+
+    @property
+    def database_url(self) -> str:
+        path = Path(self.DATABASE_PATH).resolve()
+        return f"sqlite+aiosqlite:///{path}"
+
+    def model_post_init(self, __context: object) -> None:
+        if self.RENDER_EXTERNAL_URL:
+            self.WEBAPP_BASE_URL = self.RENDER_EXTERNAL_URL
+
+
+settings = Settings()
