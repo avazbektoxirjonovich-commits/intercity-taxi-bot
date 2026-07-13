@@ -6,9 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.models import (
     Booking,
     BookingStatus,
-    GenderPreference,
-    LuggageType,
-    SeatLocation,
+    PaymentMethod,
     Trip,
 )
 
@@ -18,9 +16,7 @@ async def create_booking(
     trip_id: int,
     passenger_id: int,
     seats_count: int,
-    seat_location: SeatLocation,
-    luggage_type: LuggageType,
-    gender_preference: GenderPreference,
+    payment_method: PaymentMethod,
     pickup_address: str,
     pickup_lat: float | None,
     pickup_lng: float | None,
@@ -32,9 +28,7 @@ async def create_booking(
         trip_id=trip_id,
         passenger_id=passenger_id,
         seats_count=seats_count,
-        seat_location=seat_location,
-        luggage_type=luggage_type,
-        gender_preference=gender_preference,
+        payment_method=payment_method,
         pickup_address=pickup_address,
         pickup_lat=pickup_lat,
         pickup_lng=pickup_lng,
@@ -75,6 +69,20 @@ async def active_booking_for_passenger(session: AsyncSession, passenger_id: int)
         .order_by(Booking.created_at.desc())
     )
     return result.scalars().first()
+
+
+async def active_bookings_for_passenger(session: AsyncSession, passenger_id: int) -> list[Booking]:
+    """All of the passenger's still-open bookings, not just the latest — a passenger
+    who books twice (on purpose, or by double-tapping) must be able to see and cancel
+    every one, not just whichever happened most recently."""
+    result = await session.execute(
+        select(Booking)
+        .join(Trip, Trip.id == Booking.trip_id)
+        .where(Booking.passenger_id == passenger_id)
+        .where(Booking.status.in_([BookingStatus.PENDING, BookingStatus.ACCEPTED]))
+        .order_by(Booking.created_at.desc())
+    )
+    return list(result.scalars().all())
 
 
 async def stale_pending_bookings(session: AsyncSession, older_than: datetime) -> list[Booking]:

@@ -31,12 +31,21 @@ def trip_review_kb(lang: str) -> InlineKeyboardMarkup:
 def active_trip_kb(lang: str) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
-            [KeyboardButton(text=t(lang, "btn_view_passengers")), KeyboardButton(text=t(lang, "btn_view_parcels"))],
+            [KeyboardButton(text=t(lang, "btn_view_passengers"))],
             [KeyboardButton(text=t(lang, "btn_start_trip")), KeyboardButton(text=t(lang, "btn_cancel_trip"))],
             [KeyboardButton(text=t(lang, "btn_finish_trip"))],
         ],
         resize_keyboard=True,
     )
+
+
+def seats_adjust_kb(trip_id: int, seats_available: int, seats_total: int) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="➖", callback_data=f"trip_seats:{trip_id}:-1")
+    b.button(text=f"{seats_available}/{seats_total}", callback_data="trip_seats_noop")
+    b.button(text="➕", callback_data=f"trip_seats:{trip_id}:1")
+    b.adjust(3)
+    return b.as_markup()
 
 
 def new_booking_kb(lang: str, booking_id: int, passenger_id: int) -> InlineKeyboardMarkup:
@@ -46,6 +55,14 @@ def new_booking_kb(lang: str, booking_id: int, passenger_id: int) -> InlineKeybo
     b.button(text=t(lang, "btn_get_phone"), callback_data=f"booking_phone:{booking_id}")
     b.button(text=t(lang, "btn_message_passenger"), callback_data=f"msg_relay:{booking_id}:{passenger_id}")
     b.adjust(2, 1, 1)
+    return b.as_markup()
+
+
+def passenger_contact_kb(lang: str, booking_id: int, passenger_id: int) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text=t(lang, "btn_get_phone"), callback_data=f"booking_phone:{booking_id}")
+    b.button(text=t(lang, "btn_message_passenger"), callback_data=f"msg_relay:{booking_id}:{passenger_id}")
+    b.adjust(2)
     return b.as_markup()
 
 

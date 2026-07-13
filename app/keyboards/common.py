@@ -16,6 +16,16 @@ def language_keyboard() -> ReplyKeyboardMarkup:
     )
 
 
+def settings_menu_kb(lang: str) -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [KeyboardButton(text=t(lang, "btn_settings_language")), KeyboardButton(text=t(lang, "btn_yoriqnoma"))],
+            [KeyboardButton(text=t(lang, "btn_back"))],
+        ],
+        resize_keyboard=True,
+    )
+
+
 def phone_request_keyboard(lang: str) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[[KeyboardButton(text=t(lang, "share_phone_button"), request_contact=True)]],
@@ -38,7 +48,7 @@ def passenger_main_menu(lang: str) -> ReplyKeyboardMarkup:
     ]
     if _WEBAPP_ENABLED:
         keyboard.append([_webapp_button(lang, "btn_webapp_search", "search.html")])
-    keyboard.append([KeyboardButton(text=t(lang, "btn_settings"))])
+    keyboard.append([KeyboardButton(text=t(lang, "btn_contact_support")), KeyboardButton(text=t(lang, "btn_settings"))])
     return ReplyKeyboardMarkup(keyboard=keyboard, resize_keyboard=True)
 
 
@@ -54,5 +64,5 @@ def driver_main_menu(lang: str) -> ReplyKeyboardMarkup:
                 _webapp_button(lang, "btn_webapp_demand", "demand.html"),
             ]
         )
-    keyboard.append([KeyboardButton(text=t(lang, "btn_switch_passenger")), KeyboardButton(text=t(lang, "btn_settings"))])
+    keyboard.append([KeyboardButton(text=t(lang, "btn_contact_support")), KeyboardButton(text=t(lang, "btn_settings"))])
     return ReplyKeyboardMarkup(keyboard=keyboard, resize_keyboard=True)

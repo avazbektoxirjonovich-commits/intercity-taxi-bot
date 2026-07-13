@@ -7,21 +7,15 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message, WebAppInfo
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models import (
-    GenderPreference,
-    LuggageType,
-    SeatLocation,
-    User,
-)
+from app.database.models import PaymentMethod, User
 from app.i18n import t
 from app.keyboards.cities import city_kb
 from app.keyboards.passenger import (
     address_choice_kb,
     booking_confirm_kb,
     date_kb,
-    gender_pref_kb,
-    luggage_kb,
-    seat_location_kb,
+    location_request_kb,
+    payment_method_kb,
     seats_count_kb,
     slots_kb,
     trip_card_kb,
@@ -31,6 +25,7 @@ from app.repositories import cities as cities_repo
 from app.repositories import pricing as pricing_repo
 from app.repositories import trips as trips_repo
 from app.repositories import users as users_repo
+from app.services import group_announcements
 from app.services.timeslots import available_slots_for_day, slot_bounds, slot_label
 from app.states.passenger import SearchTrip
 
@@ -116,7 +111,7 @@ async def _send_trip_cards(callback: CallbackQuery, session: AsyncSession, lang:
             lang,
             "trip_card",
             driver_name=driver_user.full_name,
-            rating=driver_user.rating_avg or "—",
+            rating=driver_user.rating_avg if driver_user.rating_avg is not None else "—",
             car_brand=driver.car_brand,
             car_model=driver.car_model,
             car_color=driver.car_color,
@@ -130,11 +125,13 @@ async def _send_trip_cards(callback: CallbackQuery, session: AsyncSession, lang:
 
 
 @router.callback_query(SearchTrip.choosing_date, F.data == "date:now")
-async def choose_date_now(callback: CallbackQuery, session: AsyncSession, lang: str, state: FSMContext) -> None:
+async def choose_date_now(callback: CallbackQuery, session: AsyncSession, db_user: User, lang: str, state: FSMContext) -> None:
     now = datetime.now()
     window_start = now - timedelta(minutes=30)
     data = await state.get_data()
-    trips = await trips_repo.search_trips(session, data["from_city_id"], data["to_city_id"], window_start, now)
+    trips = await trips_repo.search_trips(
+        session, data["from_city_id"], data["to_city_id"], window_start, now, exclude_driver_id=db_user.id
+    )
     await state.set_state(SearchTrip.choosing_trip)
     if not trips:
         await callback.message.edit_text(t(lang, "no_trips_found"))
@@ -146,14 +143,14 @@ async def choose_date_now(callback: CallbackQuery, session: AsyncSession, lang: 
 
 
 @router.callback_query(SearchTrip.choosing_slot, F.data.startswith("slot:"))
-async def choose_slot(callback: CallbackQuery, session: AsyncSession, lang: str, state: FSMContext) -> None:
+async def choose_slot(callback: CallbackQuery, session: AsyncSession, db_user: User, lang: str, state: FSMContext) -> None:
     hour = int(callback.data.split(":", 1)[1])
     data = await state.get_data()
     from_city_id, to_city_id = data["from_city_id"], data["to_city_id"]
     day = date.fromisoformat(data["search_day"])
     start, end = slot_bounds(day, hour)
 
-    trips = await trips_repo.search_trips(session, from_city_id, to_city_id, start, end)
+    trips = await trips_repo.search_trips(session, from_city_id, to_city_id, start, end, exclude_driver_id=db_user.id)
     await state.set_state(SearchTrip.choosing_trip)
     if trips:
         await callback.message.edit_text(f"{slot_label(hour)}")
@@ -163,7 +160,7 @@ async def choose_slot(callback: CallbackQuery, session: AsyncSession, lang: str,
 
     alt_start = start - timedelta(hours=2)
     alt_end = end + timedelta(hours=2)
-    alt_trips = await trips_repo.search_trips(session, from_city_id, to_city_id, alt_start, alt_end)
+    alt_trips = await trips_repo.search_trips(session, from_city_id, to_city_id, alt_start, alt_end, exclude_driver_id=db_user.id)
     if alt_trips:
         await callback.message.edit_text(t(lang, "alt_trips_found"))
         await _send_trip_cards(callback, session, lang, alt_trips)
@@ -181,7 +178,7 @@ async def choose_trip(callback: CallbackQuery, session: AsyncSession, lang: str,
         return
     await state.update_data(trip_id=trip_id)
     await state.set_state(SearchTrip.choosing_seats)
-    await callback.message.answer(t(lang, "ask_seats_count"), reply_markup=seats_count_kb())
+    await callback.message.answer(t(lang, "ask_seats_count"), reply_markup=seats_count_kb(trip.seats_available))
     await callback.answer()
 
 
@@ -189,33 +186,6 @@ async def choose_trip(callback: CallbackQuery, session: AsyncSession, lang: str,
 async def choose_seats(callback: CallbackQuery, lang: str, state: FSMContext) -> None:
     seats = int(callback.data.split(":", 1)[1])
     await state.update_data(seats_count=seats)
-    await state.set_state(SearchTrip.choosing_seat_location)
-    await callback.message.edit_text(t(lang, "ask_seat_location"), reply_markup=seat_location_kb(lang))
-    await callback.answer()
-
-
-@router.callback_query(SearchTrip.choosing_seat_location, F.data.startswith("seatloc:"))
-async def choose_seat_location(callback: CallbackQuery, lang: str, state: FSMContext) -> None:
-    loc = callback.data.split(":", 1)[1]
-    await state.update_data(seat_location=loc)
-    await state.set_state(SearchTrip.choosing_luggage)
-    await callback.message.edit_text(t(lang, "ask_luggage"), reply_markup=luggage_kb(lang))
-    await callback.answer()
-
-
-@router.callback_query(SearchTrip.choosing_luggage, F.data.startswith("luggage:"))
-async def choose_luggage(callback: CallbackQuery, lang: str, state: FSMContext) -> None:
-    luggage = callback.data.split(":", 1)[1]
-    await state.update_data(luggage_type=luggage)
-    await state.set_state(SearchTrip.choosing_gender_pref)
-    await callback.message.edit_text(t(lang, "ask_gender_pref"), reply_markup=gender_pref_kb(lang))
-    await callback.answer()
-
-
-@router.callback_query(SearchTrip.choosing_gender_pref, F.data.startswith("genderpref:"))
-async def choose_gender_pref(callback: CallbackQuery, lang: str, state: FSMContext) -> None:
-    pref = callback.data.split(":", 1)[1]
-    await state.update_data(gender_preference=pref)
     await state.set_state(SearchTrip.choosing_pickup)
     await callback.message.edit_text(t(lang, "ask_pickup"), reply_markup=address_choice_kb(lang, "pickup"))
     await callback.answer()
@@ -225,7 +195,7 @@ async def choose_gender_pref(callback: CallbackQuery, lang: str, state: FSMConte
 async def choose_address_method(callback: CallbackQuery, lang: str, state: FSMContext) -> None:
     _, target, method = callback.data.split(":")
     if method == "gps":
-        await callback.message.answer(t(lang, "btn_send_location"))
+        await callback.message.answer(t(lang, "tap_button_to_send_location"), reply_markup=location_request_kb(lang))
         await callback.answer()
         return
     if method == "type":
@@ -254,7 +224,12 @@ async def _advance_after_pickup(message: Message, lang: str, state: FSMContext) 
     await message.answer(t(lang, "ask_dropoff"), reply_markup=address_choice_kb(lang, "dropoff"))
 
 
-async def _finalize_booking(message: Message, session: AsyncSession, db_user: User, lang: str, bot: Bot, state: FSMContext) -> None:
+async def _ask_payment_method(message: Message, lang: str, state: FSMContext) -> None:
+    await state.set_state(SearchTrip.choosing_payment)
+    await message.answer(t(lang, "ask_payment_method"), reply_markup=payment_method_kb(lang))
+
+
+async def _finalize_booking(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext) -> None:
     data = await state.get_data()
     trip = await trips_repo.get_trip(session, data["trip_id"])
     if not trip:
@@ -262,8 +237,12 @@ async def _finalize_booking(message: Message, session: AsyncSession, db_user: Us
         await state.clear()
         return
     result = await trips_repo.driver_with_user(session, trip.driver_id)
+    if not result:
+        await message.answer(t(lang, "no_trips_found"))
+        await state.clear()
+        return
     driver, driver_user = result
-    seat_location = data.get("seat_location", SeatLocation.ANY.value)
+    payment_method = data.get("payment_method", PaymentMethod.CASH.value)
     text = t(
         lang,
         "booking_summary",
@@ -272,7 +251,7 @@ async def _finalize_booking(message: Message, session: AsyncSession, db_user: Us
         car_model=driver.car_model,
         time=trip.departure_time.strftime("%d.%m %H:%M"),
         seats=data.get("seats_count", 1),
-        seat_location=t(lang, f"seat_{seat_location}"),
+        payment=t(lang, f"payment_{payment_method}"),
         price=f"{trip.price_per_seat * data.get('seats_count', 1):,}".replace(",", " "),
         pickup=data.get("pickup_address", "-"),
         dropoff=data.get("dropoff_address", "-"),
@@ -288,9 +267,9 @@ async def type_pickup(message: Message, lang: str, state: FSMContext) -> None:
 
 
 @router.message(SearchTrip.typing_dropoff, F.text)
-async def type_dropoff(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext, bot: Bot) -> None:
+async def type_dropoff(message: Message, lang: str, state: FSMContext) -> None:
     await state.update_data(dropoff_address=message.text)
-    await _finalize_booking(message, session, db_user, lang, bot, state)
+    await _ask_payment_method(message, lang, state)
 
 
 @router.message(SearchTrip.choosing_pickup, F.location)
@@ -313,33 +292,45 @@ async def map_pick_pickup(message: Message, lang: str, state: FSMContext) -> Non
 
 
 @router.message(SearchTrip.choosing_dropoff, F.web_app_data)
-async def map_pick_dropoff(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext, bot: Bot) -> None:
+async def map_pick_dropoff(message: Message, lang: str, state: FSMContext) -> None:
     data = json.loads(message.web_app_data.data)
     if data.get("type") != "address_pick":
         return
     await state.update_data(dropoff_address=data["address"], dropoff_lat=data["lat"], dropoff_lng=data["lng"])
-    await _finalize_booking(message, session, db_user, lang, bot, state)
+    await _ask_payment_method(message, lang, state)
 
 
 @router.message(SearchTrip.choosing_dropoff, F.location)
-async def location_dropoff(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext, bot: Bot) -> None:
+async def location_dropoff(message: Message, lang: str, state: FSMContext) -> None:
     await state.update_data(
         dropoff_address="📍 GPS",
         dropoff_lat=message.location.latitude,
         dropoff_lng=message.location.longitude,
     )
-    await _finalize_booking(message, session, db_user, lang, bot, state)
+    await _ask_payment_method(message, lang, state)
+
+
+@router.callback_query(SearchTrip.choosing_payment, F.data.startswith("payment:"))
+async def choose_payment_method(callback: CallbackQuery, session: AsyncSession, db_user: User, lang: str, state: FSMContext) -> None:
+    method = callback.data.split(":", 1)[1]
+    await state.update_data(payment_method=method)
+    await _finalize_booking(callback.message, session, db_user, lang, state)
+    await callback.answer()
 
 
 @router.callback_query(SearchTrip.confirming, F.data == "confirm_booking")
-async def confirm_booking(callback: CallbackQuery, session: AsyncSession, db_user: User, lang: str, state: FSMContext, bot: Bot) -> None:
+async def confirm_booking(callback: CallbackQuery, session: AsyncSession, db_user: User, lang: str, state: FSMContext, bot: Bot, driver_bot: Bot) -> None:
     data = await state.get_data()
     trip_id = data["trip_id"]
     seats_count = data.get("seats_count", 1)
-    seat_location = SeatLocation(data.get("seat_location", SeatLocation.ANY.value))
-    wants_front = seat_location == SeatLocation.FRONT
 
-    ok = await trips_repo.try_book_seats(session, trip_id, seats_count, wants_front)
+    trip = await trips_repo.get_trip(session, trip_id)
+    if trip and trip.driver_id == db_user.id:
+        await callback.answer(t(lang, "no_trips_found"), show_alert=True)
+        await state.clear()
+        return
+
+    ok = await trips_repo.try_book_seats(session, trip_id, seats_count, False)
     if not ok:
         await callback.answer(t(lang, "no_trips_found"), show_alert=True)
         await state.clear()
@@ -350,9 +341,7 @@ async def confirm_booking(callback: CallbackQuery, session: AsyncSession, db_use
         trip_id=trip_id,
         passenger_id=db_user.id,
         seats_count=seats_count,
-        seat_location=seat_location,
-        luggage_type=LuggageType(data.get("luggage_type", LuggageType.NORMAL.value)),
-        gender_preference=GenderPreference(data.get("gender_preference", GenderPreference.ANY.value)),
+        payment_method=PaymentMethod(data.get("payment_method", PaymentMethod.CASH.value)),
         pickup_address=data.get("pickup_address", ""),
         pickup_lat=data.get("pickup_lat"),
         pickup_lng=data.get("pickup_lng"),
@@ -362,6 +351,7 @@ async def confirm_booking(callback: CallbackQuery, session: AsyncSession, db_use
     )
 
     trip = await trips_repo.get_trip(session, trip_id)
+    await group_announcements.sync_trip_announcement(bot, session, trip)
     driver_user = await users_repo.get_or_create_user(session, trip.driver_id, "")
     driver_lang = driver_user.language.value
 
@@ -373,10 +363,9 @@ async def confirm_booking(callback: CallbackQuery, session: AsyncSession, db_use
         pickup=booking.pickup_address,
         dropoff=booking.dropoff_address,
         seats=booking.seats_count,
-        seat_location=t(driver_lang, f"seat_{booking.seat_location.value}"),
-        luggage=t(driver_lang, f"luggage_{booking.luggage_type.value.replace('needs_trunk', 'trunk')}"),
+        payment=t(driver_lang, f"payment_{booking.payment_method.value}"),
     )
-    await bot.send_message(trip.driver_id, text, reply_markup=new_booking_kb(driver_lang, booking.id, db_user.id))
+    await driver_bot.send_message(trip.driver_id, text, reply_markup=new_booking_kb(driver_lang, booking.id, db_user.id))
 
     await callback.message.edit_text(t(lang, "booking_sent"))
     await state.clear()

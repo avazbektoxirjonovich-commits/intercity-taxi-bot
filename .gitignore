@@ -7,3 +7,4 @@ venv/
 data/
 *.log
 .bin/
+fsm_state_*.json

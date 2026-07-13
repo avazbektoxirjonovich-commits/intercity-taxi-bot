@@ -8,13 +8,11 @@ class SearchTrip(StatesGroup):
     choosing_slot = State()
     choosing_trip = State()
     choosing_seats = State()
-    choosing_seat_location = State()
-    choosing_luggage = State()
-    choosing_gender_pref = State()
     choosing_pickup = State()
     typing_pickup = State()
     choosing_dropoff = State()
     typing_dropoff = State()
+    choosing_payment = State()
     confirming = State()
 
 

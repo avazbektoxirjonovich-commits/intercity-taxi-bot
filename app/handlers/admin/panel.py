@@ -1,17 +1,18 @@
+import asyncio
+
 from aiogram import Bot, F, Router
-from aiogram.filters import Command, CommandStart, Filter
+from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
-from app.database.models import DriverStatus, User
+from app.filters.admin import IsAdmin
 from app.i18n import t
 from app.keyboards.admin import (
     admin_main_menu,
+    admin_settings_menu_kb,
     broadcast_target_kb,
     cities_list_kb,
-    driver_approval_kb,
     pricing_action_kb,
     slots_toggle_kb,
 )
@@ -26,12 +27,6 @@ from app.states.admin import AddCityFlow, BroadcastFlow, PricingFlow
 
 router = Router(name="admin_panel")
 
-
-class IsAdmin(Filter):
-    async def __call__(self, event: Message | CallbackQuery, db_user: User | None = None) -> bool:
-        return bool(db_user) and db_user.id in settings.admin_ids
-
-
 router.message.filter(IsAdmin())
 router.callback_query.filter(IsAdmin())
 
@@ -40,11 +35,13 @@ router.callback_query.filter(IsAdmin())
 unauthorized_router = Router(name="admin_unauthorized")
 
 STATS_TEXTS = {t("uz", "admin_btn_stats"), t("ru", "admin_btn_stats")}
-DRIVERS_TEXTS = {t("uz", "admin_btn_drivers"), t("ru", "admin_btn_drivers")}
 CITIES_TEXTS = {t("uz", "admin_btn_cities"), t("ru", "admin_btn_cities")}
 PRICING_TEXTS = {t("uz", "admin_btn_pricing"), t("ru", "admin_btn_pricing")}
 SLOTS_TEXTS = {t("uz", "admin_btn_slots"), t("ru", "admin_btn_slots")}
 BROADCAST_TEXTS = {t("uz", "admin_btn_broadcast"), t("ru", "admin_btn_broadcast")}
+SETTINGS_TEXTS = {t("uz", "admin_btn_settings"), t("ru", "admin_btn_settings")}
+YORIQNOMA_TEXTS = {t("uz", "btn_yoriqnoma"), t("ru", "btn_yoriqnoma")}
+BACK_TEXTS = {t("uz", "btn_back"), t("ru", "btn_back")}
 
 
 @router.message(CommandStart())
@@ -78,48 +75,6 @@ async def show_stats(message: Message, session: AsyncSession, lang: str) -> None
             revenue=f"{revenue:,}".replace(",", " "),
         )
     )
-
-
-@router.message(F.text.in_(DRIVERS_TEXTS))
-async def show_pending_drivers(message: Message, session: AsyncSession, lang: str) -> None:
-    pending = await drivers_repo.pending_drivers(session)
-    if not pending:
-        await message.answer(t(lang, "admin_no_pending_drivers"))
-        return
-    for driver in pending:
-        user = await users_repo.get_or_create_user(session, driver.user_id, "")
-        text = t(
-            lang,
-            "admin_new_driver_application",
-            name=user.full_name,
-            car_brand=driver.car_brand,
-            car_model=driver.car_model,
-            car_color=driver.car_color,
-            plate=driver.plate_number,
-            year=driver.car_year,
-            seats=driver.seats_total,
-        )
-        await message.answer_photo(driver.car_photo_file_id, caption=text, reply_markup=driver_approval_kb(lang, driver.user_id))
-
-
-@router.callback_query(F.data.startswith("admin_driver_approve:"))
-async def approve_driver(callback: CallbackQuery, session: AsyncSession, lang: str, main_bot: Bot) -> None:
-    driver_id = int(callback.data.split(":", 1)[1])
-    await drivers_repo.set_driver_status(session, driver_id, DriverStatus.APPROVED)
-    driver_user = await users_repo.get_or_create_user(session, driver_id, "")
-    await main_bot.send_message(driver_id, t(driver_user.language.value, "admin_driver_approved"))
-    await callback.message.edit_reply_markup(reply_markup=None)
-    await callback.answer(t(lang, "admin_approve"))
-
-
-@router.callback_query(F.data.startswith("admin_driver_block:"))
-async def block_driver(callback: CallbackQuery, session: AsyncSession, lang: str, main_bot: Bot) -> None:
-    driver_id = int(callback.data.split(":", 1)[1])
-    await drivers_repo.set_driver_status(session, driver_id, DriverStatus.BLOCKED)
-    driver_user = await users_repo.get_or_create_user(session, driver_id, "")
-    await main_bot.send_message(driver_id, t(driver_user.language.value, "admin_driver_blocked"))
-    await callback.message.edit_reply_markup(reply_markup=None)
-    await callback.answer(t(lang, "admin_block"))
 
 
 @router.message(F.text.in_(CITIES_TEXTS))
@@ -327,6 +282,22 @@ async def broadcast_menu(message: Message, lang: str) -> None:
     await message.answer(t(lang, "admin_ask_broadcast_target"), reply_markup=broadcast_target_kb(lang))
 
 
+@router.message(F.text.in_(SETTINGS_TEXTS))
+async def open_settings(message: Message, lang: str) -> None:
+    await message.answer(t(lang, "settings_menu_title"), reply_markup=admin_settings_menu_kb(lang))
+
+
+@router.message(F.text.in_(YORIQNOMA_TEXTS))
+async def show_instructions(message: Message, lang: str) -> None:
+    await message.answer(t(lang, "admin_yoriqnoma_text"), reply_markup=admin_settings_menu_kb(lang))
+
+
+@router.message(F.text.in_(BACK_TEXTS))
+async def settings_back(message: Message, lang: str, state: FSMContext) -> None:
+    await state.clear()
+    await message.answer(t(lang, "admin_menu"), reply_markup=admin_main_menu(lang))
+
+
 @router.callback_query(F.data.startswith("broadcast_target:"))
 async def broadcast_pick_target(callback: CallbackQuery, lang: str, state: FSMContext) -> None:
     target = callback.data.split(":", 1)[1]
@@ -337,22 +308,27 @@ async def broadcast_pick_target(callback: CallbackQuery, lang: str, state: FSMCo
 
 
 @router.message(BroadcastFlow.entering_text, F.text)
-async def broadcast_send(message: Message, session: AsyncSession, lang: str, state: FSMContext, main_bot: Bot) -> None:
+async def broadcast_send(message: Message, session: AsyncSession, lang: str, state: FSMContext, passenger_bot: Bot, driver_bot: Bot) -> None:
     data = await state.get_data()
     target = data["target"]
     if target == "drivers":
-        user_ids = await users_repo.all_user_ids(session, drivers_only=True)
+        targets = [(driver_bot, await users_repo.all_user_ids(session, drivers_only=True))]
     elif target == "passengers":
-        user_ids = await users_repo.all_user_ids(session, passengers_only=True)
+        targets = [(passenger_bot, await users_repo.all_user_ids(session, passengers_only=True))]
     else:
-        user_ids = await users_repo.all_user_ids(session)
+        targets = [
+            (passenger_bot, await users_repo.all_user_ids(session, passengers_only=True)),
+            (driver_bot, await users_repo.all_user_ids(session, drivers_only=True)),
+        ]
 
     sent = 0
-    for uid in user_ids:
-        try:
-            await main_bot.send_message(uid, message.text)
-            sent += 1
-        except Exception:
-            continue
+    for bot, user_ids in targets:
+        for uid in user_ids:
+            try:
+                await bot.send_message(uid, message.text)
+                sent += 1
+            except Exception:
+                continue
+            await asyncio.sleep(0.05)  # stay under Telegram's ~30 msg/sec global limit
     await state.clear()
     await message.answer(t(lang, "admin_broadcast_sent", count=sent), reply_markup=admin_main_menu(lang))

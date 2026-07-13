@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Safar qidirish</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -41,23 +42,10 @@
       <div class="btn" data-seats="3">3</div>
       <div class="btn" data-seats="4">4</div>
     </div>
-    <p>Qayerda o'tirmoqchisiz?</p>
-    <div class="row" id="seatloc-row">
-      <div class="btn" data-seatloc="front">Old</div>
-      <div class="btn" data-seatloc="back">Orqa</div>
-      <div class="btn" data-seatloc="any">Farqi yo'q</div>
-    </div>
-    <p>Yuk turi</p>
-    <div class="row" id="luggage-row">
-      <div class="btn" data-luggage="normal">Oddiy</div>
-      <div class="btn" data-luggage="large">Katta yuk</div>
-      <div class="btn" data-luggage="needs_trunk">Ust bagajlik</div>
-    </div>
-    <p>Jins talabi</p>
-    <div class="row" id="gender-row">
-      <div class="btn" data-gender="female_driver">Ayol haydovchi</div>
-      <div class="btn" data-gender="not_opposite">Qarama-qarshi bo'lmasin</div>
-      <div class="btn" data-gender="any">Farqi yo'q</div>
+    <p>To'lovni qanday amalga oshirasiz?</p>
+    <div class="row" id="payment-row">
+      <div class="btn" data-payment="cash">💵 Naqd</div>
+      <div class="btn" data-payment="card">💳 Karta</div>
     </div>
     <button class="btn-primary" id="to-map">Davom etish →</button>
   </div>
@@ -76,7 +64,7 @@
 
   <script src="common.js"></script>
   <script>
-    const state = { from_city_id: null, to_city_id: null, date: null, trip: null, seats_count: 1, seat_location: "any", luggage_type: "normal", gender_preference: "any" };
+    const state = { from_city_id: null, to_city_id: null, date: null, trip: null, seats_count: 1, payment_method: "cash" };
     const sections = ["from-city", "to-city", "date", "trips", "settings", "map"];
     let cfg = null;
 
@@ -139,7 +127,7 @@
     async function loadTrips() {
       const [start, end] = dateWindow(state.date);
       const url = `/api/trips?from_city_id=${state.from_city_id}&to_city_id=${state.to_city_id}&start=${start.toISOString()}&end=${end.toISOString()}`;
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       const trips = await res.json();
       const list = document.getElementById("trips-list");
       const empty = document.getElementById("trips-empty");
@@ -175,26 +163,24 @@
       });
     }
     wireChoiceRow("seats-row", "seats_count");
-    wireChoiceRow("seatloc-row", "seat_location");
-    wireChoiceRow("luggage-row", "luggage_type");
-    wireChoiceRow("gender-row", "gender_preference");
+    wireChoiceRow("payment-row", "payment_method");
 
     let pickupPlacemark, dropoffPlacemark, mapPickup, mapDropoff;
 
     document.getElementById("to-map").addEventListener("click", async () => {
       show("map");
       await loadYandexMaps(cfg.yandex_maps_api_key);
-      const fromCity = cfg.cities.find((c) => c.id === state.from_city_id);
-      const center = fromCity || cfg.cities[0];
+      const fromCity = cfg.cities.find((c) => c.id === state.from_city_id) || cfg.cities[0];
+      const toCity = cfg.cities.find((c) => c.id === state.to_city_id) || cfg.cities[0];
       if (!mapPickup) {
-        mapPickup = new ymaps.Map("map-pickup", { center: [center.lat, center.lng], zoom: 12, controls: ["zoomControl"] });
-        pickupPlacemark = new ymaps.Placemark([center.lat, center.lng], {}, { draggable: true, preset: "islands#greenDotIcon" });
+        mapPickup = new ymaps.Map("map-pickup", { center: [fromCity.lat, fromCity.lng], zoom: 12, controls: ["zoomControl"] });
+        pickupPlacemark = new ymaps.Placemark([fromCity.lat, fromCity.lng], {}, { draggable: true, preset: "islands#greenDotIcon" });
         mapPickup.geoObjects.add(pickupPlacemark);
         mapPickup.events.add("click", (e) => pickupPlacemark.geometry.setCoordinates(e.get("coords")));
       }
       if (!mapDropoff) {
-        mapDropoff = new ymaps.Map("map-dropoff", { center: [center.lat, center.lng], zoom: 12, controls: ["zoomControl"] });
-        dropoffPlacemark = new ymaps.Placemark([center.lat, center.lng], {}, { draggable: true, preset: "islands#redDotIcon" });
+        mapDropoff = new ymaps.Map("map-dropoff", { center: [toCity.lat, toCity.lng], zoom: 12, controls: ["zoomControl"] });
+        dropoffPlacemark = new ymaps.Placemark([toCity.lat, toCity.lng], {}, { draggable: true, preset: "islands#redDotIcon" });
         mapDropoff.geoObjects.add(dropoffPlacemark);
         mapDropoff.events.add("click", (e) => dropoffPlacemark.geometry.setCoordinates(e.get("coords")));
       }
@@ -234,9 +220,7 @@
         type: "passenger_booking",
         trip_id: state.trip.trip_id,
         seats_count: Number(state.seats_count),
-        seat_location: state.seat_location,
-        luggage_type: state.luggage_type,
-        gender_preference: state.gender_preference,
+        payment_method: state.payment_method,
         pickup_address: document.getElementById("pickup-search").value || "Xaritadan tanlangan",
         pickup_lat: pickupPlacemark.geometry.getCoordinates()[0],
         pickup_lng: pickupPlacemark.geometry.getCoordinates()[1],

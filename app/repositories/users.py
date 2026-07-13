@@ -4,13 +4,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.models import Language, User
 
 
-async def get_or_create_user(session: AsyncSession, tg_id: int, full_name: str) -> User:
+async def get_or_create_user(session: AsyncSession, tg_id: int, full_name: str, username: str | None = None) -> User:
     user = await session.get(User, tg_id)
     if user is None:
-        user = User(id=tg_id, full_name=full_name)
+        user = User(id=tg_id, full_name=full_name, username=username)
         session.add(user)
         await session.commit()
         await session.refresh(user)
+    elif username is not None and user.username != username:
+        user.username = username
+        await session.commit()
     return user
 
 
@@ -26,13 +29,6 @@ async def set_phone(session: AsyncSession, tg_id: int, phone: str) -> None:
     user = await session.get(User, tg_id)
     if user:
         user.phone = phone
-        await session.commit()
-
-
-async def set_driver_mode(session: AsyncSession, tg_id: int, is_driver_mode: bool) -> None:
-    user = await session.get(User, tg_id)
-    if user:
-        user.is_driver_mode = is_driver_mode
         await session.commit()
 
 

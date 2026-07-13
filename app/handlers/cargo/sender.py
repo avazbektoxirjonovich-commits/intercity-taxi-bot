@@ -1,4 +1,5 @@
 import json
+import logging
 
 from aiogram import Bot, F, Router
 from aiogram.fsm.context import FSMContext
@@ -15,9 +16,11 @@ from app.repositories import cargo as cargo_repo
 from app.repositories import cities as cities_repo
 from app.repositories import trips as trips_repo
 from app.repositories import users as users_repo
-from app.states.cargo import OfferCargoPrice, SendCargo
+from app.states.cargo import SendCargo
 
-router = Router(name="cargo_flow")
+logger = logging.getLogger(__name__)
+
+router = Router(name="cargo_sender")
 
 SEND_PARCEL_TEXTS = {t("uz", "btn_send_parcel"), t("ru", "btn_send_parcel")}
 
@@ -80,10 +83,12 @@ async def cargo_description(message: Message, lang: str, state: FSMContext) -> N
 
 @router.message(SendCargo.entering_weight, F.text)
 async def cargo_weight(message: Message, lang: str, state: FSMContext) -> None:
+    digits = message.text.strip().replace(",", ".").split()[0] if message.text.strip() else ""
     try:
-        weight = float(message.text.replace(",", "."))
+        weight = float(digits)
     except ValueError:
-        weight = None
+        await message.answer(t(lang, "cargo_ask_weight"), reply_markup=_skip_kb(lang, "cargo_skip:weight"))
+        return
     await state.update_data(weight_kg=weight)
     await state.set_state(SendCargo.uploading_photo)
     await message.answer(t(lang, "cargo_ask_photo"), reply_markup=_skip_kb(lang, "cargo_skip:photo"))
@@ -189,6 +194,10 @@ async def cargo_location_dropoff(message: Message, lang: str, state: FSMContext)
     await _ask_sender_phone(message, lang, state)
 
 
+def _looks_like_phone(text: str) -> bool:
+    return len("".join(ch for ch in text if ch.isdigit())) >= 7
+
+
 async def _ask_sender_phone(message: Message, lang: str, state: FSMContext) -> None:
     await state.set_state(SendCargo.entering_sender_phone)
     await message.answer(t(lang, "cargo_ask_sender_phone"))
@@ -197,14 +206,20 @@ async def _ask_sender_phone(message: Message, lang: str, state: FSMContext) -> N
 @router.message(SendCargo.entering_sender_phone, F.text | F.contact)
 async def cargo_sender_phone(message: Message, lang: str, state: FSMContext) -> None:
     phone = message.contact.phone_number if message.contact else message.text
+    if not _looks_like_phone(phone):
+        await message.answer(t(lang, "cargo_ask_sender_phone"))
+        return
     await state.update_data(sender_phone=phone)
     await state.set_state(SendCargo.entering_receiver_phone)
     await message.answer(t(lang, "cargo_ask_receiver_phone"))
 
 
 @router.message(SendCargo.entering_receiver_phone, F.text | F.contact)
-async def cargo_receiver_phone(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext, bot: Bot) -> None:
+async def cargo_receiver_phone(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext, driver_bot: Bot) -> None:
     phone = message.contact.phone_number if message.contact else message.text
+    if not _looks_like_phone(phone):
+        await message.answer(t(lang, "cargo_ask_receiver_phone"))
+        return
     data = await state.get_data()
 
     cargo = await cargo_repo.create_cargo_request(
@@ -264,46 +279,13 @@ async def cargo_receiver_phone(message: Message, session: AsyncSession, db_user:
             dropoff=cargo.dropoff_address,
         )
         try:
-            await bot.send_message(trip.driver_id, text, reply_markup=cargo_offer_kb(driver_lang, cargo.id))
+            await driver_bot.send_message(trip.driver_id, text, reply_markup=cargo_offer_kb(driver_lang, cargo.id))
         except Exception:
-            continue
-
-
-@router.callback_query(F.data.startswith("cargo_offer:"))
-async def cargo_offer_start(callback: CallbackQuery, lang: str, state: FSMContext) -> None:
-    cargo_id = int(callback.data.split(":", 1)[1])
-    await state.update_data(cargo_id=cargo_id)
-    await state.set_state(OfferCargoPrice.entering_price)
-    await callback.message.answer(t(lang, "ask_cargo_offer_price"))
-    await callback.answer()
-
-
-@router.message(OfferCargoPrice.entering_price, F.text)
-async def cargo_offer_price(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext, bot: Bot) -> None:
-    digits = message.text.replace(" ", "")
-    if not digits.isdigit():
-        await message.answer(t(lang, "ask_cargo_offer_price"))
-        return
-    price = int(digits)
-    data = await state.get_data()
-    cargo_id = data["cargo_id"]
-    await cargo_repo.offer_cargo_price(session, cargo_id, db_user.id, price)
-    await state.clear()
-    await message.answer(t(lang, "cargo_offer_sent"))
-
-    cargo = await cargo_repo.get_cargo(session, cargo_id)
-    sender = await users_repo.get_or_create_user(session, cargo.sender_id, "")
-    kb = InlineKeyboardBuilder()
-    kb.button(text="✅", callback_data=f"cargo_accept:{cargo_id}")
-    await bot.send_message(
-        cargo.sender_id,
-        t(sender.language.value, "cargo_offer_received", price=f"{price:,}".replace(",", " ")),
-        reply_markup=kb.as_markup(),
-    )
+            logger.exception("Failed to notify driver %s about cargo request %s", trip.driver_id, cargo.id)
 
 
 @router.callback_query(F.data.startswith("cargo_accept:"))
-async def cargo_accept(callback: CallbackQuery, session: AsyncSession, lang: str, bot: Bot) -> None:
+async def cargo_accept(callback: CallbackQuery, session: AsyncSession, lang: str, driver_bot: Bot) -> None:
     cargo_id = int(callback.data.split(":", 1)[1])
     cargo = await cargo_repo.get_cargo(session, cargo_id)
     if not cargo or not cargo.driver_id:
@@ -313,5 +295,5 @@ async def cargo_accept(callback: CallbackQuery, session: AsyncSession, lang: str
     await cargo_repo.accept_cargo(session, cargo_id, trip.id if trip else None)
     await callback.message.edit_text(t(lang, "cargo_accepted"))
     driver = await users_repo.get_or_create_user(session, cargo.driver_id, "")
-    await bot.send_message(cargo.driver_id, t(driver.language.value, "cargo_accepted"))
+    await driver_bot.send_message(cargo.driver_id, t(driver.language.value, "cargo_accepted"))
     await callback.answer()

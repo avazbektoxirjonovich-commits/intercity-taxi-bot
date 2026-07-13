@@ -6,9 +6,13 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/config
     envVars:
-      - key: BOT_TOKEN
+      - key: PASSENGER_BOT_TOKEN
+        sync: false
+      - key: DRIVER_BOT_TOKEN
         sync: false
       - key: ADMIN_BOT_TOKEN
+        sync: false
+      - key: DRIVER_BOT_USERNAME
         sync: false
       - key: ADMIN_IDS
         sync: false

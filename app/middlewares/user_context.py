@@ -18,7 +18,7 @@ class UserContextMiddleware(BaseMiddleware):
         tg_user = data.get("event_from_user")
         session = data.get("session")
         if tg_user is not None and session is not None:
-            db_user = await get_or_create_user(session, tg_user.id, tg_user.full_name or "")
+            db_user = await get_or_create_user(session, tg_user.id, tg_user.full_name or "", tg_user.username)
             data["db_user"] = db_user
             data["lang"] = db_user.language.value
         return await handler(event, data)

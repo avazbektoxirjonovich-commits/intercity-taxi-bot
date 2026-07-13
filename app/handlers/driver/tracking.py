@@ -13,7 +13,7 @@ from app.services.geo import NEARBY_RADIUS_KM, haversine_km
 router = Router(name="driver_tracking")
 
 
-async def _handle_location_update(message: Message, session: AsyncSession, db_user: User, lat: float, lng: float, bot: Bot) -> None:
+async def _handle_location_update(message: Message, session: AsyncSession, db_user: User, lat: float, lng: float, passenger_bot: Bot) -> None:
     trip = await trips_repo.get_active_driver_trip(session, db_user.id)
     if not trip or trip.status != TripStatus.STARTED:
         return
@@ -28,17 +28,17 @@ async def _handle_location_update(message: Message, session: AsyncSession, db_us
         if distance <= NEARBY_RADIUS_KM:
             passenger = await users_repo.get_or_create_user(session, booking.passenger_id, "")
             try:
-                await bot.send_message(booking.passenger_id, t(passenger.language.value, "driver_nearby"))
+                await passenger_bot.send_message(booking.passenger_id, t(passenger.language.value, "driver_nearby"))
             except Exception:
                 pass
             await bookings_repo.mark_nearby_notified(session, booking.id)
 
 
 @router.message(F.location)
-async def live_location_message(message: Message, session: AsyncSession, db_user: User, bot: Bot) -> None:
-    await _handle_location_update(message, session, db_user, message.location.latitude, message.location.longitude, bot)
+async def live_location_message(message: Message, session: AsyncSession, db_user: User, passenger_bot: Bot) -> None:
+    await _handle_location_update(message, session, db_user, message.location.latitude, message.location.longitude, passenger_bot)
 
 
 @router.edited_message(F.location)
-async def live_location_edited(message: Message, session: AsyncSession, db_user: User, bot: Bot) -> None:
-    await _handle_location_update(message, session, db_user, message.location.latitude, message.location.longitude, bot)
+async def live_location_edited(message: Message, session: AsyncSession, db_user: User, passenger_bot: Bot) -> None:
+    await _handle_location_update(message, session, db_user, message.location.latitude, message.location.longitude, passenger_bot)

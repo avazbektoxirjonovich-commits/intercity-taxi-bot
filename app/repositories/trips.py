@@ -3,7 +3,7 @@ from datetime import datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.models import Driver, Trip, TripStatus, User
+from app.database.models import Driver, DriverStatus, Trip, TripStatus, User
 
 
 async def create_trip(
@@ -58,6 +58,13 @@ async def try_book_seats(session: AsyncSession, trip_id: int, seats_count: int, 
     Returns True only if the update actually changed a row, guaranteeing two
     concurrent passengers can never overbook the same seats.
     """
+    trip = await session.get(Trip, trip_id)
+    if not trip:
+        return False
+    driver = await session.get(Driver, trip.driver_id)
+    if not driver or driver.status != DriverStatus.APPROVED:
+        return False
+
     conditions = [
         Trip.id == trip_id,
         Trip.status == TripStatus.OPEN,
@@ -81,6 +88,13 @@ async def release_seats(session: AsyncSession, trip_id: int, seats_count: int, h
     await session.commit()
 
 
+async def set_seats_available(session: AsyncSession, trip_id: int, seats_available: int) -> None:
+    """Lets a driver manually correct the open-seat count on their active trip (e.g. a
+    seat was taken outside the app). Clamped to [0, seats_total] by the caller."""
+    await session.execute(update(Trip).where(Trip.id == trip_id).values(seats_available=seats_available))
+    await session.commit()
+
+
 async def search_trips(
     session: AsyncSession,
     from_city_id: int,
@@ -88,17 +102,23 @@ async def search_trips(
     window_start: datetime,
     window_end: datetime,
     min_seats: int = 1,
+    exclude_driver_id: int | None = None,
 ) -> list[Trip]:
-    result = await session.execute(
+    query = (
         select(Trip)
+        .join(Driver, Driver.user_id == Trip.driver_id)
         .where(Trip.from_city_id == from_city_id)
         .where(Trip.to_city_id == to_city_id)
         .where(Trip.status == TripStatus.OPEN)
         .where(Trip.departure_time >= window_start)
         .where(Trip.departure_time <= window_end)
         .where(Trip.seats_available >= min_seats)
+        .where(Driver.status == DriverStatus.APPROVED)
         .order_by(Trip.departure_time.asc())
     )
+    if exclude_driver_id is not None:
+        query = query.where(Trip.driver_id != exclude_driver_id)
+    result = await session.execute(query)
     return list(result.scalars().all())
 
 
@@ -109,11 +129,14 @@ async def count_open_trips_in_slot(
         await session.scalar(
             select(func.count())
             .select_from(Trip)
+            .join(Driver, Driver.user_id == Trip.driver_id)
             .where(Trip.from_city_id == from_city_id)
             .where(Trip.to_city_id == to_city_id)
             .where(Trip.status == TripStatus.OPEN)
             .where(Trip.departure_time >= slot_start)
             .where(Trip.departure_time < slot_end)
+            .where(Trip.seats_available > 0)
+            .where(Driver.status == DriverStatus.APPROVED)
         )
         or 0
     )
@@ -185,6 +208,21 @@ async def count_completed_trips(session: AsyncSession) -> int:
         await session.scalar(select(func.count()).select_from(Trip).where(Trip.status == TripStatus.COMPLETED))
         or 0
     )
+
+
+async def set_group_message_id(session: AsyncSession, trip_id: int, message_id: int | None) -> None:
+    await session.execute(update(Trip).where(Trip.id == trip_id).values(group_message_id=message_id))
+    await session.commit()
+
+
+async def open_trips_with_group_message(session: AsyncSession) -> list[Trip]:
+    result = await session.execute(
+        select(Trip)
+        .where(Trip.status == TripStatus.OPEN)
+        .where(Trip.group_message_id.is_not(None))
+        .where(Trip.seats_available > 0)
+    )
+    return list(result.scalars().all())
 
 
 async def driver_with_user(session: AsyncSession, driver_id: int) -> tuple[Driver, User] | None:

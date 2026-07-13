@@ -1,14 +1,18 @@
-from aiogram import Bot, F, Router
+from datetime import datetime
+
+from aiogram import F, Router
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
-from app.database.models import Gender, User
+from app.database.models import DriverStatus, Gender, User
 from app.i18n import t
 from app.keyboards.driver import gender_kb, yes_no_kb
+from app.repositories import driver_whitelist as whitelist_repo
 from app.repositories import drivers as drivers_repo
 from app.states.driver import DriverRegistration
+
+MIN_CAR_YEAR = 1980
 
 router = Router(name="driver_registration")
 
@@ -35,7 +39,14 @@ async def set_car_color(message: Message, lang: str, state: FSMContext) -> None:
 
 
 @router.message(DriverRegistration.plate_number, F.text)
-async def set_plate_number(message: Message, lang: str, state: FSMContext) -> None:
+async def set_plate_number(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext) -> None:
+    normalized = drivers_repo.normalize_plate(message.text)
+    if len(normalized) < 5 or len(normalized) > 9 or normalized.isalpha() or normalized.isdigit():
+        await message.answer(t(lang, "ask_plate_number"))
+        return
+    if await drivers_repo.plate_in_use(session, message.text, exclude_user_id=db_user.id):
+        await message.answer(t(lang, "plate_already_used"))
+        return
     await state.update_data(plate_number=message.text)
     await state.set_state(DriverRegistration.car_year)
     await message.answer(t(lang, "ask_car_year"))
@@ -43,7 +54,8 @@ async def set_plate_number(message: Message, lang: str, state: FSMContext) -> No
 
 @router.message(DriverRegistration.car_year, F.text)
 async def set_car_year(message: Message, lang: str, state: FSMContext) -> None:
-    if not message.text.isdigit():
+    max_year = datetime.now().year + 1
+    if not message.text.isdigit() or not (MIN_CAR_YEAR <= int(message.text) <= max_year):
         await message.answer(t(lang, "ask_car_year"))
         return
     await state.update_data(car_year=int(message.text))
@@ -102,7 +114,7 @@ async def set_car_photo(message: Message, lang: str, state: FSMContext) -> None:
 
 
 @router.message(DriverRegistration.license_photo, F.photo)
-async def set_license_photo(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext, admin_bot: Bot) -> None:
+async def set_license_photo(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext) -> None:
     data = await state.get_data()
     driver = await drivers_repo.create_driver_application(
         session,
@@ -121,31 +133,17 @@ async def set_license_photo(message: Message, session: AsyncSession, db_user: Us
         license_photo_file_id=message.photo[-1].file_id,
     )
     await state.clear()
+
+    # Registration only reaches this point if driver/common.py already confirmed a
+    # whitelist match exists (see show_main_menu), so the driver is auto-approved here
+    # instead of waiting on a manual admin review.
+    whitelist_entry = await whitelist_repo.find_match(session, db_user.phone, db_user.username)
+    if whitelist_entry:
+        await whitelist_repo.mark_consumed(session, whitelist_entry.id, db_user.id)
+    await drivers_repo.set_driver_status(session, driver.user_id, DriverStatus.APPROVED)
+    # Admin already arranged the first month's payment before whitelisting this
+    # person, so registration starts their subscription clock immediately.
+    await drivers_repo.mark_paid(session, driver.user_id)
+
     await message.answer(t(lang, "driver_registration_done"))
-
-    from app.keyboards.admin import driver_approval_kb
-    from app.repositories import users as users_repo
-
-    for admin_id in settings.admin_ids:
-        admin_user = await users_repo.get_or_create_user(session, admin_id, "")
-        admin_lang = admin_user.language.value
-        admin_text = t(
-            admin_lang,
-            "admin_new_driver_application",
-            name=db_user.full_name,
-            car_brand=driver.car_brand,
-            car_model=driver.car_model,
-            car_color=driver.car_color,
-            plate=driver.plate_number,
-            year=driver.car_year,
-            seats=driver.seats_total,
-        )
-        try:
-            await admin_bot.send_photo(
-                admin_id,
-                driver.car_photo_file_id,
-                caption=admin_text,
-                reply_markup=driver_approval_kb(admin_lang, driver.user_id),
-            )
-        except Exception:
-            continue
+    await message.answer(t(lang, "driver_registration_approved"))

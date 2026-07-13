@@ -1,6 +1,10 @@
 from aiogram.fsm.state import State, StatesGroup
 
 
+class RegisterPhone(StatesGroup):
+    waiting_for_phone = State()
+
+
 class DriverRegistration(StatesGroup):
     car_brand = State()
     car_model = State()
@@ -22,4 +26,5 @@ class CreateTrip(StatesGroup):
     choosing_date = State()
     choosing_slot = State()
     entering_price = State()
+    entering_seats = State()
     reviewing = State()

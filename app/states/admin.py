@@ -16,3 +16,11 @@ class PricingFlow(StatesGroup):
 
 class BroadcastFlow(StatesGroup):
     entering_text = State()
+
+
+class AdminSupportReply(StatesGroup):
+    typing = State()
+
+
+class AddDriverFlow(StatesGroup):
+    entering_contact = State()

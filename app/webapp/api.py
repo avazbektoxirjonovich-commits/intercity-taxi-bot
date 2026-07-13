@@ -10,9 +10,11 @@ from app.repositories import pricing as pricing_repo
 from app.repositories import trips as trips_repo
 from app.services.geo import verify_tracking_token
 from app.services.timeslots import available_slots_for_day, slot_bounds, slot_label
-from app.webapp.deps import get_session
+from app.webapp.deps import get_session, verify_webapp_auth
 
 router = APIRouter(prefix="/api")
+
+LOCATION_STALE_SECONDS = 90
 
 
 @router.get("/config")
@@ -27,7 +29,7 @@ async def get_config(session: AsyncSession = Depends(get_session)) -> dict:
     }
 
 
-@router.get("/trips")
+@router.get("/trips", dependencies=[Depends(verify_webapp_auth)])
 async def list_trips(
     from_city_id: int,
     to_city_id: int,
@@ -68,7 +70,7 @@ async def list_trips(
     return result
 
 
-@router.get("/demand")
+@router.get("/demand", dependencies=[Depends(verify_webapp_auth)])
 async def demand(from_city_id: int, to_city_id: int, day: str, session: AsyncSession = Depends(get_session)) -> list[dict]:
     try:
         target_day = date.fromisoformat(day)
@@ -112,11 +114,14 @@ async def tracking_snapshot(trip_id: int, token: str, session: AsyncSession = De
         distance = haversine_km(loc.lat, loc.lng, dest[0], dest[1])
         eta_minutes = round(distance / 60 * 60)  # assume ~60 km/h average speed
 
+    stale = bool(loc) and (datetime.now() - loc.updated_at).total_seconds() > LOCATION_STALE_SECONDS
+
     return {
         "trip_status": trip.status.value,
         "lat": loc.lat if loc else None,
         "lng": loc.lng if loc else None,
         "updated_at": loc.updated_at.isoformat() if loc else None,
+        "stale": stale,
         "destination": {"lat": dest[0], "lng": dest[1]},
         "eta_minutes": eta_minutes,
     }

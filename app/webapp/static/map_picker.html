@@ -4,24 +4,153 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Manzilni tanlash</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="style.css" />
+  <style>
+    html, body { height: 100%; padding: 0; overflow: hidden; }
+
+    #map { position: fixed; inset: 0; z-index: 0; }
+
+    .top-bar {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      padding: 12px;
+      z-index: 20;
+    }
+
+    .search-box {
+      position: relative;
+    }
+
+    #search {
+      margin-bottom: 0;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+    }
+
+    .suggestions {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0; right: 0;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+      max-height: 55vh;
+      overflow-y: auto;
+      display: none;
+    }
+
+    .suggestion-item {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .suggestion-item:last-child { border-bottom: none; }
+    .suggestion-item:active { background: var(--button); color: var(--button-text); }
+
+    .center-pin {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -100%);
+      z-index: 10;
+      pointer-events: none;
+      font-size: 36px;
+      filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.45));
+      transition: transform 0.1s;
+    }
+    .center-pin.dragging { transform: translate(-50%, -115%); }
+
+    .gps-fab {
+      position: fixed;
+      right: 14px;
+      bottom: 158px;
+      width: 46px; height: 46px;
+      border-radius: 50%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      z-index: 20;
+    }
+    .gps-fab:active { background: var(--button); }
+
+    .bottom-sheet {
+      position: fixed;
+      left: 0; right: 0; bottom: 0;
+      padding: 14px 12px calc(14px + env(safe-area-inset-bottom));
+      z-index: 20;
+      background: linear-gradient(to top, var(--bg) 65%, transparent);
+    }
+
+    .address-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 14px;
+      min-height: 20px;
+    }
+
+    .address-card .dot { color: var(--button); flex-shrink: 0; }
+  </style>
 </head>
 <body>
-  <h3 id="title">Manzilni xaritadan tanlang</h3>
-  <input type="text" id="search" placeholder="Manzilni qidirish..." />
-  <div class="row">
-    <div class="btn" id="use-gps">📍 Joriy joylashuvim</div>
+  <div id="map"></div>
+  <div class="center-pin" id="pin">📍</div>
+
+  <div class="top-bar">
+    <div class="search-box">
+      <input type="text" id="search" placeholder="Manzilni qidirish..." autocomplete="off" />
+      <div class="suggestions" id="suggestions"></div>
+    </div>
   </div>
-  <div class="map" id="map" style="height: 380px"></div>
-  <button class="btn-primary" id="confirm">✅ Shu manzilni tanlash</button>
+
+  <div class="gps-fab" id="use-gps">🎯</div>
+
+  <div class="bottom-sheet">
+    <div class="address-card"><span class="dot">📍</span><span id="address-label">Aniqlanmoqda...</span></div>
+    <button class="btn-primary" id="confirm">✅ Shu manzilni tanlash</button>
+  </div>
 
   <script src="common.js"></script>
   <script>
     const target = qs("target") || "pickup";
-    document.getElementById("title").textContent =
-      target === "dropoff" ? "Tushish manzilini xaritadan tanlang" : "Chiqish manzilini xaritadan tanlang";
+    document.title = target === "dropoff" ? "Tushish manzili" : "Chiqish manzili";
 
-    let map, placemark;
+    let map;
+    let currentAddress = "";
+    let currentCoords = null;
+    let suggestDebounce = null;
+
+    const searchInput = document.getElementById("search");
+    const suggestionsBox = document.getElementById("suggestions");
+    const addressLabel = document.getElementById("address-label");
+    const pin = document.getElementById("pin");
+
+    function hideSuggestions() {
+      suggestionsBox.style.display = "none";
+      suggestionsBox.innerHTML = "";
+    }
+
+    async function reverseGeocode(coords) {
+      addressLabel.textContent = "Aniqlanmoqda...";
+      try {
+        const res = await ymaps.geocode(coords, { results: 1 });
+        const first = res.geoObjects.get(0);
+        currentAddress = first ? first.getAddressLine() : "Noma'lum manzil";
+      } catch (err) {
+        currentAddress = "Manzilni aniqlab bo'lmadi";
+      }
+      addressLabel.textContent = currentAddress;
+    }
 
     async function init() {
       const cfg = await fetchConfig();
@@ -29,10 +158,17 @@
       const centerParam = { lat: parseFloat(qs("lat")), lng: parseFloat(qs("lng")) };
       const center = !isNaN(centerParam.lat) && !isNaN(centerParam.lng) ? centerParam : cfg.cities[0] || { lat: 41.3, lng: 69.2 };
 
-      map = new ymaps.Map("map", { center: [center.lat, center.lng], zoom: 13, controls: ["zoomControl"] });
-      placemark = new ymaps.Placemark([center.lat, center.lng], {}, { draggable: true, preset: "islands#redDotIcon" });
-      map.geoObjects.add(placemark);
-      map.events.add("click", (e) => placemark.geometry.setCoordinates(e.get("coords")));
+      map = new ymaps.Map("map", { center: [center.lat, center.lng], zoom: 15, controls: ["zoomControl"] });
+      currentCoords = [center.lat, center.lng];
+
+      map.events.add("actionbegin", () => pin.classList.add("dragging"));
+      map.events.add("actionend", () => {
+        pin.classList.remove("dragging");
+        currentCoords = map.getCenter();
+        reverseGeocode(currentCoords);
+      });
+
+      reverseGeocode(currentCoords);
     }
 
     document.getElementById("use-gps").addEventListener("click", () => {
@@ -40,34 +176,86 @@
         alert("Bu qurilmada GPS mavjud emas.");
         return;
       }
+      addressLabel.textContent = "Joylashuv aniqlanmoqda...";
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const coords = [pos.coords.latitude, pos.coords.longitude];
-          placemark.geometry.setCoordinates(coords);
-          map.setCenter(coords, 16);
+          map.setCenter(coords, 16, { duration: 300 });
+          currentCoords = coords;
+          reverseGeocode(coords);
         },
         () => alert("Joylashuvni aniqlab bo'lmadi. Ruxsat berilganini tekshiring.")
       );
     });
 
-    document.getElementById("search").addEventListener("change", async (e) => {
-      const res = await ymaps.geocode(e.target.value);
-      const first = res.geoObjects.get(0);
-      if (first) {
+    searchInput.addEventListener("input", () => {
+      const query = searchInput.value.trim();
+      clearTimeout(suggestDebounce);
+      if (query.length < 3) {
+        hideSuggestions();
+        return;
+      }
+      suggestDebounce = setTimeout(async () => {
+        try {
+          const items = await ymaps.suggest(query, { results: 6, boundedBy: map.getBounds() });
+          if (!items.length) {
+            hideSuggestions();
+            return;
+          }
+          suggestionsBox.innerHTML = "";
+          items.forEach((item) => {
+            const el = document.createElement("div");
+            el.className = "suggestion-item";
+            el.textContent = item.displayName || item.value;
+            el.addEventListener("click", () => selectSuggestion(item.value));
+            suggestionsBox.appendChild(el);
+          });
+          suggestionsBox.style.display = "block";
+        } catch (err) {
+          hideSuggestions();
+        }
+      }, 300);
+    });
+
+    async function selectSuggestion(value) {
+      searchInput.value = value;
+      hideSuggestions();
+      addressLabel.textContent = "Aniqlanmoqda...";
+      try {
+        const res = await ymaps.geocode(value, { results: 1 });
+        const first = res.geoObjects.get(0);
+        if (!first) {
+          alert("Manzil topilmadi.");
+          return;
+        }
         const coords = first.geometry.getCoordinates();
-        placemark.geometry.setCoordinates(coords);
-        map.setCenter(coords, 15);
+        currentCoords = coords;
+        currentAddress = first.getAddressLine();
+        addressLabel.textContent = currentAddress;
+        map.setCenter(coords, 16, { duration: 300 });
+      } catch (err) {
+        alert("Qidirishda xatolik yuz berdi.");
+      }
+    }
+
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && searchInput.value.trim()) {
+        selectSuggestion(searchInput.value.trim());
       }
     });
 
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".search-box")) hideSuggestions();
+    });
+
     document.getElementById("confirm").addEventListener("click", () => {
-      const coords = placemark.geometry.getCoordinates();
+      if (!currentCoords) return;
       sendToBot({
         type: "address_pick",
         target,
-        address: document.getElementById("search").value || "Xaritadan tanlangan",
-        lat: coords[0],
-        lng: coords[1],
+        address: currentAddress || "Xaritadan tanlangan",
+        lat: currentCoords[0],
+        lng: currentCoords[1],
       });
     });
 

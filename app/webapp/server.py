@@ -10,7 +10,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Qo'qon — Toshkent Taksi Bot WebApp")
+    app = FastAPI(title="VLOYAT Taksi Bot WebApp")
     app.include_router(api_router)
     app.include_router(ws_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

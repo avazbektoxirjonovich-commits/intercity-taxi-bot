@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Jonli kuzatish</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -44,7 +45,9 @@
         }
         driverPlacemark.geometry.setCoordinates([data.lat, data.lng]);
         map.setCenter([data.lat, data.lng]);
-        document.getElementById("status").textContent = "🚗 Haydovchi yo'lda";
+        document.getElementById("status").textContent = data.stale
+          ? "⚠️ Joylashuv eskirgan bo'lishi mumkin (haydovchi ulanishi uzilgan)"
+          : "🚗 Haydovchi yo'lda";
       } else {
         document.getElementById("status").textContent = "Haydovchi joylashuvi hali mavjud emas.";
       }

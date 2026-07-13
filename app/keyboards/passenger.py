@@ -1,9 +1,38 @@
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+    WebAppInfo,
+)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.database.models import GenderPreference, LuggageType, SeatLocation
+from app.config import settings
+from app.database.models import PaymentMethod
 from app.i18n import t
+from app.services.geo import make_tracking_token
 from app.services.timeslots import slot_label
+
+
+def location_request_kb(lang: str) -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=t(lang, "btn_send_location"), request_location=True)]],
+        resize_keyboard=True,
+        one_time_keyboard=True,
+    )
+
+
+def tracking_kb(lang: str, trip_id: int) -> InlineKeyboardMarkup:
+    token = make_tracking_token(trip_id)
+    url = f"{settings.WEBAPP_BASE_URL}/static/tracking.html?trip={trip_id}&token={token}"
+    b = InlineKeyboardBuilder()
+    # Telegram only allows web_app buttons on HTTPS URLs; fall back to a plain
+    # link button (opens in the system browser) otherwise.
+    if url.startswith("https://"):
+        b.row(InlineKeyboardButton(text=t(lang, "btn_track_driver"), web_app=WebAppInfo(url=url)))
+    else:
+        b.row(InlineKeyboardButton(text=t(lang, "btn_track_driver"), url=url))
+    return b.as_markup()
 
 
 def message_reply_kb(lang: str, booking_id: int, driver_id: int) -> InlineKeyboardMarkup:
@@ -36,38 +65,19 @@ def trip_card_kb(trip_id: int, lang: str) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-def seats_count_kb() -> InlineKeyboardMarkup:
+def seats_count_kb(max_seats: int = 4) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for n in range(1, 5):
+    for n in range(1, min(max_seats, 4) + 1):
         b.button(text=str(n), callback_data=f"seats:{n}")
     b.adjust(4)
     return b.as_markup()
 
 
-def seat_location_kb(lang: str) -> InlineKeyboardMarkup:
+def payment_method_kb(lang: str) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    b.button(text=t(lang, "seat_front"), callback_data=f"seatloc:{SeatLocation.FRONT.value}")
-    b.button(text=t(lang, "seat_back"), callback_data=f"seatloc:{SeatLocation.BACK.value}")
-    b.button(text=t(lang, "seat_any"), callback_data=f"seatloc:{SeatLocation.ANY.value}")
-    b.adjust(3)
-    return b.as_markup()
-
-
-def luggage_kb(lang: str) -> InlineKeyboardMarkup:
-    b = InlineKeyboardBuilder()
-    b.button(text=t(lang, "luggage_normal"), callback_data=f"luggage:{LuggageType.NORMAL.value}")
-    b.button(text=t(lang, "luggage_large"), callback_data=f"luggage:{LuggageType.LARGE.value}")
-    b.button(text=t(lang, "luggage_trunk"), callback_data=f"luggage:{LuggageType.NEEDS_TRUNK.value}")
-    b.adjust(1)
-    return b.as_markup()
-
-
-def gender_pref_kb(lang: str) -> InlineKeyboardMarkup:
-    b = InlineKeyboardBuilder()
-    b.button(text=t(lang, "gender_pref_female_driver"), callback_data=f"genderpref:{GenderPreference.FEMALE_DRIVER.value}")
-    b.button(text=t(lang, "gender_pref_not_opposite"), callback_data=f"genderpref:{GenderPreference.NOT_OPPOSITE.value}")
-    b.button(text=t(lang, "gender_pref_any"), callback_data=f"genderpref:{GenderPreference.ANY.value}")
-    b.adjust(1)
+    b.button(text=t(lang, "btn_pay_cash"), callback_data=f"payment:{PaymentMethod.CASH.value}")
+    b.button(text=t(lang, "btn_pay_card"), callback_data=f"payment:{PaymentMethod.CARD.value}")
+    b.adjust(2)
     return b.as_markup()
 
 

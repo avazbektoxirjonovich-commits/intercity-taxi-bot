@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Pochta yuborish</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -82,14 +83,15 @@
 
     async function initMaps(fromCityId) {
       await loadYandexMaps(cfg.yandex_maps_api_key);
-      const center = cfg.cities.find((c) => c.id === fromCityId) || cfg.cities[0];
-      mapPickup = new ymaps.Map("map-pickup", { center: [center.lat, center.lng], zoom: 12, controls: ["zoomControl"] });
-      pickupPlacemark = new ymaps.Placemark([center.lat, center.lng], {}, { draggable: true, preset: "islands#greenDotIcon" });
+      const fromCenter = cfg.cities.find((c) => c.id === fromCityId) || cfg.cities[0];
+      const toCenter = cfg.cities.find((c) => c.id === state.to_city_id) || fromCenter;
+      mapPickup = new ymaps.Map("map-pickup", { center: [fromCenter.lat, fromCenter.lng], zoom: 12, controls: ["zoomControl"] });
+      pickupPlacemark = new ymaps.Placemark([fromCenter.lat, fromCenter.lng], {}, { draggable: true, preset: "islands#greenDotIcon" });
       mapPickup.geoObjects.add(pickupPlacemark);
       mapPickup.events.add("click", (e) => pickupPlacemark.geometry.setCoordinates(e.get("coords")));
 
-      mapDropoff = new ymaps.Map("map-dropoff", { center: [center.lat, center.lng], zoom: 12, controls: ["zoomControl"] });
-      dropoffPlacemark = new ymaps.Placemark([center.lat, center.lng], {}, { draggable: true, preset: "islands#redDotIcon" });
+      mapDropoff = new ymaps.Map("map-dropoff", { center: [toCenter.lat, toCenter.lng], zoom: 12, controls: ["zoomControl"] });
+      dropoffPlacemark = new ymaps.Placemark([toCenter.lat, toCenter.lng], {}, { draggable: true, preset: "islands#redDotIcon" });
       mapDropoff.geoObjects.add(dropoffPlacemark);
       mapDropoff.events.add("click", (e) => dropoffPlacemark.geometry.setCoordinates(e.get("coords")));
     }

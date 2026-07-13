@@ -70,11 +70,26 @@ class GenderPreference(str, enum.Enum):
     ANY = "any"
 
 
+class PaymentMethod(str, enum.Enum):
+    CASH = "cash"
+    CARD = "card"
+
+
 class CargoStatus(str, enum.Enum):
     PENDING = "pending"
     ACCEPTED = "accepted"
     DELIVERED = "delivered"
     CANCELLED = "cancelled"
+
+
+class SupportPersona(str, enum.Enum):
+    PASSENGER = "passenger"
+    DRIVER = "driver"
+
+
+class SupportStatus(str, enum.Enum):
+    OPEN = "open"
+    ANSWERED = "answered"
 
 
 class City(Base):
@@ -97,10 +112,10 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)  # telegram user id
     full_name: Mapped[str] = mapped_column(String(255), default="")
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     language: Mapped[Language] = mapped_column(Enum(Language), default=Language.UZ)
     language_chosen: Mapped[bool] = mapped_column(Boolean, default=False)
-    is_driver_mode: Mapped[bool] = mapped_column(Boolean, default=False)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
     rating_sum: Mapped[int] = mapped_column(Integer, default=0)
     rating_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -132,6 +147,7 @@ class Driver(Base):
     car_photo_file_id: Mapped[str] = mapped_column(String(255))
     license_photo_file_id: Mapped[str] = mapped_column(String(255))
     status: Mapped[DriverStatus] = mapped_column(Enum(DriverStatus), default=DriverStatus.PENDING)
+    subscription_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
     user: Mapped["User"] = relationship(back_populates="driver")
@@ -176,6 +192,7 @@ class Trip(Base):
     seats_available: Mapped[int] = mapped_column(Integer)
     front_seat_taken: Mapped[bool] = mapped_column(Boolean, default=False)
     now_notified: Mapped[bool] = mapped_column(Boolean, default=False)
+    group_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[TripStatus] = mapped_column(Enum(TripStatus), default=TripStatus.OPEN)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -197,6 +214,7 @@ class Booking(Base):
     seat_location: Mapped[SeatLocation] = mapped_column(Enum(SeatLocation), default=SeatLocation.ANY)
     luggage_type: Mapped[LuggageType] = mapped_column(Enum(LuggageType), default=LuggageType.NORMAL)
     gender_preference: Mapped[GenderPreference] = mapped_column(Enum(GenderPreference), default=GenderPreference.ANY)
+    payment_method: Mapped[PaymentMethod] = mapped_column(Enum(PaymentMethod), default=PaymentMethod.CASH)
     pickup_address: Mapped[str] = mapped_column(Text, default="")
     pickup_lat: Mapped[float | None] = mapped_column(Float, nullable=True)
     pickup_lng: Mapped[float | None] = mapped_column(Float, nullable=True)
@@ -259,3 +277,31 @@ class LiveLocation(Base):
     lat: Mapped[float] = mapped_column(Float)
     lng: Mapped[float] = mapped_column(Float)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+
+class DriverWhitelistEntry(Base):
+    """A phone number or Telegram @username an admin has pre-authorized to become a
+    driver, entered via the admin panel instead of reviewing self-submitted applications.
+    Consumed once the matching person completes driver registration."""
+
+    __tablename__ = "driver_whitelist"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    added_by_admin_id: Mapped[int] = mapped_column(BigInteger)
+    consumed_by_user_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class SupportTicket(Base):
+    __tablename__ = "support_tickets"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("users.id"))
+    persona: Mapped[SupportPersona] = mapped_column(Enum(SupportPersona))
+    message: Mapped[str] = mapped_column(Text)
+    status: Mapped[SupportStatus] = mapped_column(Enum(SupportStatus), default=SupportStatus.OPEN)
+    answered_by_admin_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

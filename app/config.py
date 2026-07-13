@@ -6,10 +6,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    BOT_TOKEN: str = "123456:PLACEHOLDER_TOKEN"
+    PASSENGER_BOT_TOKEN: str = "123456:PLACEHOLDER_TOKEN"
+    DRIVER_BOT_TOKEN: str = "123456:PLACEHOLDER_DRIVER_TOKEN"
     ADMIN_BOT_TOKEN: str = "123456:PLACEHOLDER_ADMIN_TOKEN"
+    DRIVER_BOT_USERNAME: str = "PLACEHOLDER_driver_bot"
     YANDEX_MAPS_API_KEY: str = "PLACEHOLDER_YANDEX_KEY"
     ADMIN_IDS: str = ""
+    # Telegram group where new-trip announcements are posted; 0 disables it. Get it by
+    # adding the passenger bot to the group and sending "/groupid" there.
+    GROUP_CHAT_ID: int = 0
     WEBAPP_BASE_URL: str = "http://localhost:8080"
     # Render injects this automatically for every web service; when present it takes
     # priority over WEBAPP_BASE_URL so the Mini App always points at the live deploy
