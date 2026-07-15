@@ -2,9 +2,19 @@ services:
   - type: web
     name: viloyat-taxi-bot
     env: docker
-    plan: free
+    # Render's "free" plan has no persistent disk — every restart/redeploy wipes the
+    # SQLite file below and the entire database (users, drivers, trips) is lost.
+    # "starter" is the cheapest plan that supports a disk; the `disk:` block below
+    # only takes effect once this is upgraded (must be done manually if this file
+    # was applied while still on "free" — Render won't auto-attach a disk to an
+    # existing free instance).
+    plan: starter
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/config
+    disk:
+      name: taxi-bot-data
+      mountPath: /app/data
+      sizeGB: 1
     envVars:
       - key: PASSENGER_BOT_TOKEN
         sync: false
@@ -18,5 +28,9 @@ services:
         sync: false
       - key: YANDEX_MAPS_API_KEY
         sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: GEO_HMAC_SECRET
         generateValue: true
+      - key: DATABASE_PATH
+        value: /app/data/taxi_bot.db

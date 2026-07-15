@@ -210,18 +210,20 @@ async def count_completed_trips(session: AsyncSession) -> int:
     )
 
 
-async def set_group_message_id(session: AsyncSession, trip_id: int, message_id: int | None) -> None:
-    await session.execute(update(Trip).where(Trip.id == trip_id).values(group_message_id=message_id))
-    await session.commit()
-
-
-async def open_trips_with_group_message(session: AsyncSession) -> list[Trip]:
-    result = await session.execute(
+async def open_trips_to_city(session: AsyncSession, to_city_id: int, limit: int = 20) -> list[Trip]:
+    """Every open, seat-available trip headed to `to_city_id`, regardless of origin —
+    used to find drivers to notify about a passenger spotted in a group chat."""
+    query = (
         select(Trip)
+        .join(Driver, Driver.user_id == Trip.driver_id)
+        .where(Trip.to_city_id == to_city_id)
         .where(Trip.status == TripStatus.OPEN)
-        .where(Trip.group_message_id.is_not(None))
         .where(Trip.seats_available > 0)
+        .where(Driver.status == DriverStatus.APPROVED)
+        .order_by(Trip.departure_time.asc())
+        .limit(limit)
     )
+    result = await session.execute(query)
     return list(result.scalars().all())
 
 

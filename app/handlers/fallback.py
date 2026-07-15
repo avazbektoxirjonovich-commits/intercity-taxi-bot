@@ -1,6 +1,6 @@
 import logging
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.types import CallbackQuery, Message
 
 from app.i18n import t
@@ -20,8 +20,12 @@ def build_router() -> Router:
         logger.info("Unmatched callback_query data=%r from user %s", callback.data, callback.from_user.id)
         await callback.answer(t(lang, "stale_button"), show_alert=True)
 
-    @router.message()
+    @router.message(F.chat.type == "private")
     async def unmatched_message(message: Message, lang: str = "uz") -> None:
+        # Group chats deliberately get no reply here: group_listener (see
+        # app/handlers/group_listener.py) needs to silently read every group message
+        # to spot travel intent, and a "tushunmadim" for every unrelated line in the
+        # group would spam every member for something the bot didn't even try to act on.
         logger.info("Unmatched message from user %s", message.from_user.id if message.from_user else None)
         await message.answer(t(lang, "unhandled_message"))
 

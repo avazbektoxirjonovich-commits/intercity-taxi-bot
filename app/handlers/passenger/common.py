@@ -5,12 +5,13 @@ from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.database.models import Language, User
+from app.database.models import Language, TripStatus, User
 from app.i18n import t
 from app.keyboards.common import language_keyboard, passenger_main_menu, phone_request_keyboard, remove_keyboard, settings_menu_kb
 from app.keyboards.passenger import seats_count_kb
 from app.repositories import trips as trips_repo
 from app.repositories import users as users_repo
+from app.states.messaging import ColdContact
 from app.states.passenger import RegisterPhone, SearchTrip
 
 router = Router(name="passenger_common")
@@ -47,11 +48,29 @@ async def _open_trip_booking(message: Message, session: AsyncSession, lang: str,
     return True
 
 
+async def _open_contact(message: Message, session: AsyncSession, lang: str, state: FSMContext, trip_id: int) -> bool:
+    """Opens the bot-mediated cold-contact flow for a trip opened via the group
+    announcement's 'contact driver' deep link. Never exposes the driver's raw Telegram
+    account — the typed message is relayed by the bot, see handlers/messaging.py."""
+    trip = await trips_repo.get_trip(session, trip_id)
+    if not trip or trip.status not in (TripStatus.OPEN, TripStatus.STARTED):
+        return False
+    await state.update_data(contact_trip_id=trip_id, contact_target_id=trip.driver_id)
+    await state.set_state(ColdContact.typing)
+    await message.answer(t(lang, "ask_relay_message"))
+    return True
+
+
 async def _continue_after_phone(message: Message, session: AsyncSession, lang: str, state: FSMContext) -> None:
     data = await state.get_data()
     trip_id = data.get("pending_trip_id")
+    contact_trip_id = data.get("pending_contact_trip_id")
     if trip_id:
         if await _open_trip_booking(message, session, lang, state, trip_id):
+            return
+        await message.answer(t(lang, "trip_no_longer_available"))
+    elif contact_trip_id:
+        if await _open_contact(message, session, lang, state, contact_trip_id):
             return
         await message.answer(t(lang, "trip_no_longer_available"))
     await show_main_menu(message, lang)
@@ -64,15 +83,20 @@ async def cmd_start_deep_link(
     await state.clear()
     payload = command.args or ""
     trip_id = int(payload[5:]) if payload.startswith("trip_") and payload[5:].isdigit() else None
+    contact_trip_id = int(payload[8:]) if payload.startswith("contact_") and payload[8:].isdigit() else None
 
     if not db_user.language_chosen:
         if trip_id is not None:
             await state.update_data(pending_trip_id=trip_id)
+        elif contact_trip_id is not None:
+            await state.update_data(pending_contact_trip_id=contact_trip_id)
         await message.answer(t(lang, "choose_language"), reply_markup=language_keyboard())
         return
     if not db_user.phone:
         if trip_id is not None:
             await state.update_data(pending_trip_id=trip_id)
+        elif contact_trip_id is not None:
+            await state.update_data(pending_contact_trip_id=contact_trip_id)
         await _ask_for_phone(message, lang, state)
         return
 
@@ -80,6 +104,14 @@ async def cmd_start_deep_link(
         if await _open_trip_booking(message, session, lang, state, trip_id):
             return
         await message.answer(t(lang, "trip_no_longer_available"))
+        await show_main_menu(message, lang)
+        return
+    if contact_trip_id is not None:
+        if await _open_contact(message, session, lang, state, contact_trip_id):
+            return
+        await message.answer(t(lang, "trip_no_longer_available"))
+        await show_main_menu(message, lang)
+        return
     await message.answer(t(lang, "welcome", name=db_user.full_name or message.from_user.full_name))
     await show_main_menu(message, lang)
 

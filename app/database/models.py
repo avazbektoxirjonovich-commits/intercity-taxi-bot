@@ -192,7 +192,6 @@ class Trip(Base):
     seats_available: Mapped[int] = mapped_column(Integer)
     front_seat_taken: Mapped[bool] = mapped_column(Boolean, default=False)
     now_notified: Mapped[bool] = mapped_column(Boolean, default=False)
-    group_message_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     status: Mapped[TripStatus] = mapped_column(Enum(TripStatus), default=TripStatus.OPEN)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -202,6 +201,20 @@ class Trip(Base):
     from_city: Mapped["City"] = relationship(foreign_keys=[from_city_id])
     to_city: Mapped["City"] = relationship(foreign_keys=[to_city_id])
     bookings: Mapped[list["Booking"]] = relationship(back_populates="trip")
+
+
+class TripGroupMessage(Base):
+    """One trip's announcement message in one group — a trip posted to N configured
+    groups (settings.group_chat_ids) has N rows here, so each can be edited/deleted
+    independently as seats/status change (see services/group_announcements.py)."""
+
+    __tablename__ = "trip_group_messages"
+    __table_args__ = (UniqueConstraint("trip_id", "chat_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    trip_id: Mapped[int] = mapped_column(Integer, ForeignKey("trips.id"))
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[int] = mapped_column(Integer)
 
 
 class Booking(Base):
@@ -305,3 +318,36 @@ class SupportTicket(Base):
     answered_by_admin_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     answered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class GroupLead(Base):
+    """A passenger spotted by group_listener announcing travel intent in a group
+    chat. One row per detected message; fanned out to every matching driver via
+    GroupLeadNotification. `claimed_by_driver_id` is set with an atomic
+    UPDATE...WHERE claimed_by_driver_id IS NULL (see repositories/group_leads.py)
+    so concurrent "Men olaman" taps can only ever produce one winner."""
+
+    __tablename__ = "group_leads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    to_city_id: Mapped[int] = mapped_column(Integer, ForeignKey("cities.id"))
+    passenger_name: Mapped[str] = mapped_column(String(255))
+    passenger_username: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    text: Mapped[str] = mapped_column(Text)
+    group_message_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    claimed_by_driver_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class GroupLeadNotification(Base):
+    """One driver's copy of a GroupLead notification — keeps the chat_id/message_id
+    needed to edit that specific message once the lead is claimed (by this driver
+    or another one)."""
+
+    __tablename__ = "group_lead_notifications"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    lead_id: Mapped[int] = mapped_column(Integer, ForeignKey("group_leads.id"))
+    driver_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("drivers.user_id"))
+    message_id: Mapped[int] = mapped_column(Integer)

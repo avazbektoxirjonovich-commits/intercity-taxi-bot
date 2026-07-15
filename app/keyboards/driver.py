@@ -66,6 +66,31 @@ def passenger_contact_kb(lang: str, booking_id: int, passenger_id: int) -> Inlin
     return b.as_markup()
 
 
+def group_passenger_lead_kb(lang: str, lead_id: int, group_message_url: str | None, username: str | None) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text=t(lang, "btn_group_lead_claim"), callback_data=f"grouplead_claim:{lead_id}")
+    if group_message_url:
+        b.button(text=t(lang, "btn_view_group_message"), url=group_message_url)
+    if username:
+        b.button(text=t(lang, "btn_passenger_profile"), url=f"https://t.me/{username}")
+    b.adjust(1)
+    return b.as_markup()
+
+
+def group_lead_resolved_kb(lang: str, group_message_url: str | None, username: str | None) -> InlineKeyboardMarkup | None:
+    """Same as group_passenger_lead_kb but without the claim button — used once a
+    lead has been claimed (by this driver or another), so the passenger's group
+    link / profile stays reachable instead of disappearing along with the button."""
+    b = InlineKeyboardBuilder()
+    if group_message_url:
+        b.button(text=t(lang, "btn_view_group_message"), url=group_message_url)
+    if username:
+        b.button(text=t(lang, "btn_passenger_profile"), url=f"https://t.me/{username}")
+    b.adjust(1)
+    markup = b.as_markup()
+    return markup if markup.inline_keyboard else None
+
+
 def cargo_offer_kb(lang: str, cargo_id: int) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text=t(lang, "btn_offer_price"), callback_data=f"cargo_offer:{cargo_id}")

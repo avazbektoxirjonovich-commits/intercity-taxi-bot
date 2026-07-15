@@ -18,10 +18,16 @@ from app.repositories import pricing as pricing_repo
 from app.repositories import trips as trips_repo
 from app.repositories import users as users_repo
 from app.services import group_announcements
+from app.services import group_leads as group_leads_service
 from app.services.timeslots import available_slots_for_day, slot_bounds
 from app.states.driver import CreateTrip
 
 router = Router(name="driver_trips")
+
+# A driver who rapid-fires create→cancel→create posts a brand-new photo announcement
+# to the group each time (each is a distinct message, not an edit) — with no gap
+# between them this reads as spam to everyone else in the group.
+TRIP_CREATE_COOLDOWN_MINUTES = 5
 
 CREATE_TRIP_TEXTS = {t("uz", "btn_create_trip"), t("ru", "btn_create_trip")}
 ACTIVE_TRIP_TEXTS = {t("uz", "btn_my_active_trip"), t("ru", "btn_my_active_trip")}
@@ -52,6 +58,21 @@ async def _route_label(session: AsyncSession, lang: str, from_city_id: int, to_c
     return f"{from_city.name(lang)} → {to_city.name(lang)}"
 
 
+async def _blocked_by_cooldown(message: Message, session: AsyncSession, db_user: User, lang: str) -> bool:
+    last = await trips_repo.get_last_driver_trip(session, db_user.id)
+    if not last:
+        return False
+    # created_at is DB-side func.now(), which SQLite evaluates in UTC — compare
+    # against UTC here, or a non-UTC server clock makes `elapsed` always look bigger
+    # (or smaller) than it really is and the cooldown silently stops blocking anyone.
+    elapsed = datetime.utcnow() - last.created_at
+    remaining = timedelta(minutes=TRIP_CREATE_COOLDOWN_MINUTES) - elapsed
+    if remaining <= timedelta(0):
+        return False
+    await message.answer(t(lang, "trip_create_cooldown", minutes=max(1, round(remaining.total_seconds() / 60))))
+    return True
+
+
 @router.message(F.text.in_(CREATE_TRIP_TEXTS))
 async def start_create_trip(message: Message, session: AsyncSession, db_user: User, lang: str, state: FSMContext) -> None:
     driver = await _require_approved_driver(message, session, db_user, lang)
@@ -60,6 +81,8 @@ async def start_create_trip(message: Message, session: AsyncSession, db_user: Us
     existing = await trips_repo.get_active_driver_trip(session, db_user.id)
     if existing:
         await message.answer(t(lang, "trip_already_active"))
+        return
+    if await _blocked_by_cooldown(message, session, db_user, lang):
         return
     cities = await cities_repo.list_cities(session)
     if len(cities) < 2:
@@ -190,7 +213,7 @@ async def ct_enter_seats(message: Message, session: AsyncSession, db_user: User,
 
 
 @router.callback_query(CreateTrip.reviewing, F.data == "trip_confirm")
-async def ct_confirm(callback: CallbackQuery, session: AsyncSession, db_user: User, lang: str, state: FSMContext, passenger_bot: Bot) -> None:
+async def ct_confirm(callback: CallbackQuery, session: AsyncSession, db_user: User, lang: str, state: FSMContext, passenger_bot: Bot, driver_bot: Bot) -> None:
     data = await state.get_data()
     driver = await drivers_repo.get_driver(session, db_user.id)
     start = _resolve_departure(data)
@@ -213,6 +236,7 @@ async def ct_confirm(callback: CallbackQuery, session: AsyncSession, db_user: Us
     await callback.message.answer(t(lang, "main_menu_driver"), reply_markup=active_trip_kb(lang))
     await callback.answer()
     await group_announcements.announce_trip(passenger_bot, session, trip, driver, db_user)
+    await group_leads_service.notify_driver_of_pending_leads(driver_bot, session, trip, db_user)
 
 
 @router.callback_query(CreateTrip.reviewing, F.data == "trip_edit")
@@ -223,13 +247,15 @@ async def ct_edit(callback: CallbackQuery, lang: str, state: FSMContext) -> None
 
 
 @router.message(F.text.in_(REPEAT_TRIP_TEXTS))
-async def repeat_trip(message: Message, session: AsyncSession, db_user: User, lang: str, passenger_bot: Bot) -> None:
+async def repeat_trip(message: Message, session: AsyncSession, db_user: User, lang: str, passenger_bot: Bot, driver_bot: Bot) -> None:
     driver = await _require_approved_driver(message, session, db_user, lang)
     if not driver:
         return
     existing = await trips_repo.get_active_driver_trip(session, db_user.id)
     if existing:
         await message.answer(t(lang, "trip_already_active"))
+        return
+    if await _blocked_by_cooldown(message, session, db_user, lang):
         return
     last = await trips_repo.get_last_driver_trip(session, db_user.id)
     if not last:
@@ -254,6 +280,7 @@ async def repeat_trip(message: Message, session: AsyncSession, db_user: User, la
     )
     await message.answer(t(lang, "trip_created"), reply_markup=active_trip_kb(lang))
     await group_announcements.announce_trip(passenger_bot, session, trip, driver, db_user)
+    await group_leads_service.notify_driver_of_pending_leads(driver_bot, session, trip, db_user)
 
 
 @router.message(F.text.in_(ACTIVE_TRIP_TEXTS))
@@ -307,7 +334,7 @@ async def view_passengers(message: Message, session: AsyncSession, db_user: User
         return
     accepted = await bookings_repo.bookings_for_trip(session, trip.id, BookingStatus.ACCEPTED)
     if not accepted:
-        await message.answer(t(lang, "no_active_trips"))
+        await message.answer(t(lang, "no_accepted_passengers"))
         return
     for booking in accepted:
         passenger = await users_repo.get_or_create_user(session, booking.passenger_id, "")

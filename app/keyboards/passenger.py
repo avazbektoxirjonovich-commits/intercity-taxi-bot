@@ -41,6 +41,12 @@ def message_reply_kb(lang: str, booking_id: int, driver_id: int) -> InlineKeyboa
     return b.as_markup()
 
 
+def contact_reply_kb(lang: str, trip_id: int, reply_to_id: int) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text=t(lang, "btn_message_passenger"), callback_data=f"contact_relay:{trip_id}:{reply_to_id}")
+    return b.as_markup()
+
+
 def date_kb(lang: str) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text=t(lang, "date_now"), callback_data="date:now")

@@ -6,13 +6,14 @@ from aiogram.enums import ParseMode
 from aiogram.types import ErrorEvent
 
 from app.fsm_storage import JsonFileStorage
-from app.handlers import fallback, messaging, support
+from app.handlers import fallback, group_listener, messaging, support
 from app.handlers.admin import driver_management
 from app.handlers.admin import panel as admin_panel
 from app.handlers.admin import support as admin_support
 from app.handlers.cargo import driver as cargo_driver
 from app.handlers.cargo import sender as cargo_sender
 from app.handlers.driver import common as driver_common
+from app.handlers.driver import group_leads as driver_group_leads
 from app.handlers.driver import registration as driver_registration
 from app.handlers.driver import requests as driver_requests
 from app.handlers.driver import tracking as driver_tracking
@@ -84,6 +85,7 @@ def create_passenger_dispatcher(driver_bot: Bot, admin_bot: Bot) -> Dispatcher:
     dp.include_router(passenger_webapp_data.router)
     dp.include_router(messaging.build_router())
     dp.include_router(support.build_router())
+    dp.include_router(group_listener.router)
     dp.include_router(fallback.build_router())
 
     return dp
@@ -112,6 +114,7 @@ def create_driver_dispatcher(driver_bot: Bot, passenger_bot: Bot, admin_bot: Bot
     dp.include_router(driver_registration.router)
     dp.include_router(driver_trips.router)
     dp.include_router(driver_requests.router)
+    dp.include_router(driver_group_leads.router)
     dp.include_router(driver_tracking.router)
     dp.include_router(cargo_driver.router)
     dp.include_router(driver_webapp_data.router)
