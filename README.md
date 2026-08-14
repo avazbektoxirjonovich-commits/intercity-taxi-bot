@@ -18,11 +18,21 @@ Three coordinated Telegram bots — passenger, driver, and admin — plus a brow
 
 ## Demo
 
-_Pending — see [docs/screenshots](docs/screenshots/), [docs/gifs](docs/gifs/), [docs/video](docs/video/)._
+![Demo](docs/gifs/demo.gif)
+
+Captured from the real, running Mini App (FastAPI webapp, `uvicorn app.webapp.server:app`), opened directly in a browser rather than inside Telegram. **The three Telegram bots' own chat flows (passenger request, driver acceptance, admin panel) are not shown here** — that interaction happens inside Telegram's own client app, which cannot be screenshotted by an automated agent. Video: not captured — no screen-recording tooling available in this environment.
 
 ## Screenshots
 
-_Pending — see [docs/screenshots/README.md](docs/screenshots/README.md)._
+| Feature | Preview |
+|---|---|
+| City search (passenger flow) | ![Search](docs/screenshots/01-miniapp-search.png) |
+| Map picker | ![Map picker](docs/screenshots/02-miniapp-map-picker.png) |
+| Live tracking | ![Tracking](docs/screenshots/03-miniapp-tracking.png) |
+| Driver schedule (city step) | ![Driver schedule](docs/screenshots/04-miniapp-driver-schedule.png) |
+| Cargo/parcel flow | ![Cargo](docs/screenshots/05-miniapp-cargo.png) |
+
+The tracking page's "link invalid or expired" message and the map picker's empty search state are genuine — no live trip/token existed when these were captured.
 
 ## Features
 

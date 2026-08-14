@@ -9,11 +9,24 @@
 
 [English](README.md) | [O'zbek](README.uz.md)
 
-> **Holat:** hujjatlar va xavfsizlik tayyorlandi; nashr qilish sirlarni almashtirishni kutmoqda ([Xavfsizlik](#xavfsizlik) bo'limiga qarang).
-
 ## Tavsif
 
 Uchta bog'langan Telegram bot — yo'lovchi, haydovchi, admin — va brauzer-asosidagi Mini App, shaharlar orasida sayohat qidirish, buyurtma va yuk yetkazishni qamrab oladi. Haydovchining jonli joylashuvi HMAC-imzolangan GPS yangilanishlar orqali kuzatiladi va FastAPI + WebSocket backend orqali yo'lovchiga ko'rsatiladi.
+
+## Demo
+
+![Demo](docs/gifs/demo.gif)
+
+Real ishlab turgan Mini App'dan (`uvicorn app.webapp.server:app`) to'g'ridan-to'g'ri brauzerda (Telegram ichida emas) yozib olingan. **Uchta Telegram botining o'z chat oqimlari (yo'lovchi so'rovi, haydovchi qabul qilishi, admin paneli) bu yerda ko'rsatilmagan** — bu o'zaro ta'sir Telegram'ning o'z ilovasi ichida sodir bo'ladi, uni avtomatlashtirilgan agent skrinshot qila olmaydi. Video: joriy muhitda skrin-yozish vositasi mavjud emasligi sababli yozib olinmadi.
+
+## Skrinshotlar
+
+| Xususiyat | Ko'rinish |
+|---|---|
+| Shahar qidirish (yo'lovchi oqimi) | ![Qidirish](docs/screenshots/01-miniapp-search.png) |
+| Xarita tanlagich | ![Xarita](docs/screenshots/02-miniapp-map-picker.png) |
+| Jonli kuzatuv | ![Kuzatuv](docs/screenshots/03-miniapp-tracking.png) |
+| Yuk/pochta oqimi | ![Yuk](docs/screenshots/05-miniapp-cargo.png) |
 
 ## Xususiyatlar
 

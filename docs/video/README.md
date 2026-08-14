@@ -1,3 +1,3 @@
-# Demo video checklist
+# Demo video
 
-`demo.mp4`, 60-90s, covering the full passenger → driver → GPS tracking → completion flow across all three bots plus the Mini App. Use test accounts and synthetic data only.
+Video not captured in current environment — no screen-recording/video-encoding tooling (e.g. ffmpeg) is available in this session. See [docs/gifs/demo.gif](../gifs/demo.gif) for a real, captured walkthrough of the Mini App instead.
